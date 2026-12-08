@@ -29,6 +29,7 @@ const freshnessLimit = 4 * 60_000;
 let data;
 let failed = false;
 let loading = false;
+let reloading = false;
 let timeOffset = 0;
 
 function initialView() {
@@ -111,6 +112,7 @@ function trainRow(train, minutes) {
 }
 
 function render() {
+  if (reloading) return;
   const now = Date.now() + timeOffset;
   const time = timeFormat.format(now);
   if (clock.textContent !== time) clock.textContent = time;
@@ -170,9 +172,9 @@ function render() {
 }
 
 async function loadDepartures() {
-  if (loading || document.hidden) return;
+  if (loading || reloading || document.hidden) return;
   loading = true;
-  refresh.setAttribute("aria-disabled", "true");
+  refresh.setAttribute("aria-busy", "true");
   boards.setAttribute("aria-busy", "true");
   try {
     const response = await fetch("/api/departures", {
@@ -187,7 +189,7 @@ async function loadDepartures() {
     failed = true;
   } finally {
     loading = false;
-    refresh.removeAttribute("aria-disabled");
+    if (!reloading) refresh.removeAttribute("aria-busy");
     boards.removeAttribute("aria-busy");
     render();
   }
@@ -195,7 +197,72 @@ async function loadDepartures() {
 
 for (const button of buttons)
   button.addEventListener("click", () => selectView(button.dataset.view, true));
-refresh.addEventListener("click", loadDepartures);
+function bindRefresh() {
+  let press;
+  let suppressClick = false;
+
+  function endPress(event) {
+    if (event.pointerId !== press?.id) return;
+    clearTimeout(press.timer);
+    press = undefined;
+  }
+
+  refresh.addEventListener("pointerdown", (event) => {
+    if (reloading || !event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    refresh.setPointerCapture(event.pointerId);
+    press = {
+      id: event.pointerId,
+      timer: setTimeout(reloadPage, constants.longPressMs),
+      x: event.clientX,
+      y: event.clientY,
+    };
+  });
+  refresh.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== press?.id) return;
+    if (
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) <=
+      constants.dragThresholdPx
+    )
+      return;
+    suppressClick = true;
+    endPress(event);
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    refresh.addEventListener(event, endPress);
+  }
+  refresh.addEventListener("contextmenu", (event) => event.preventDefault());
+  refresh.addEventListener("click", (event) => {
+    if (reloading || (suppressClick && (event.detail || event.pointerType)))
+      return;
+    loadDepartures();
+  });
+}
+
+// Preserve: If I press and hold the refresh icon, reload the whole page. Fade
+// the page out while doing so, otherwise there is no feedback in PWA mode that
+// a refresh is happening.
+async function reloadPage() {
+  reloading = true;
+  refresh.setAttribute("aria-busy", "true");
+  statusText.textContent = "Reloading page";
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animation = document
+    .querySelector("main")
+    .animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: reducedMotion ? 0 : constants.pageFadeMs,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+  await animation.finished;
+  // Let the faded frame paint before starting the navigation.
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+  );
+  window.location.reload();
+}
+
+bindRefresh();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     render();

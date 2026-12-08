@@ -93,9 +93,12 @@ export default {
     if (path === "/api/departures") return getDepartureResponse();
     if (!Object.hasOwn(assets, path))
       return new Response("Not found", { status: 404 });
-    const { body, type } = assets[path];
-    return new Response(body, {
-      headers: { "Content-Type": type + "; charset=utf-8" },
+    const { body, type, binary } = assets[path];
+    const payload = binary
+      ? Uint8Array.from(atob(body), (character) => character.charCodeAt(0))
+      : body;
+    return new Response(payload, {
+      headers: { "Content-Type": binary ? type : type + "; charset=utf-8" },
     });
   },
 };
