@@ -1,0 +1,256 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off"
+  },
+  "env": {
+    "builtin": true
+  },
+  "ignorePatterns": ["dist/**"],
+  "jsPlugins": [
+    "@stylistic/eslint-plugin",
+    "eslint-plugin-consistent-default-export-name",
+    "eslint-plugin-perfectionist",
+    {
+      "name": "eslint-js",
+      "specifier": "oxlint-plugin-eslint"
+    },
+    "oxlint-plugin-comment-reflow"
+  ],
+  "overrides": [
+    {
+      "env": {
+        "node": true
+      },
+      "files": ["*.mjs", "scripts/**/*.mjs", "test/**/*.js"]
+    },
+    {
+      "env": {
+        "browser": true
+      },
+      "files": ["src/**/*.js"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "message": "Use window.closed for this browser global",
+            "name": "closed"
+          },
+          {
+            "message": "Use window.event for this browser global",
+            "name": "event"
+          },
+          {
+            "message": "Use window.frames for this browser global",
+            "name": "frames"
+          },
+          {
+            "message": "Use window.history for this browser global",
+            "name": "history"
+          },
+          {
+            "message": "Use window.length for this browser global",
+            "name": "length"
+          },
+          {
+            "message": "Use window.location for this browser global",
+            "name": "location"
+          },
+          {
+            "message": "Use window.name for this browser global",
+            "name": "name"
+          },
+          {
+            "message": "Use window.opener for this browser global",
+            "name": "opener"
+          },
+          {
+            "message": "Use window.parent for this browser global",
+            "name": "parent"
+          },
+          {
+            "message": "Use window.status for this browser global",
+            "name": "status"
+          },
+          {
+            "message": "Use window.top for this browser global",
+            "name": "top"
+          }
+        ]
+      }
+    }
+  ],
+  "plugins": [],
+  "rules": {
+    "@stylistic/padding-line-between-statements": [
+      "error",
+      {
+        "blankLine": "always",
+        "next": "*",
+        "prev": ["break", "continue", "return", "throw"]
+      },
+      {
+        "blankLine": "always",
+        "next": "export",
+        "prev": "*"
+      },
+      {
+        "blankLine": "always",
+        "next": "*",
+        "prev": "export"
+      },
+      {
+        "blankLine": "always",
+        "next": "*",
+        "prev": "import"
+      },
+      {
+        "blankLine": "never",
+        "next": "import",
+        "prev": "import"
+      }
+    ],
+    "comment-reflow/reflow": [
+      "error",
+      {
+        "printWidth": 80,
+        "trailingComments": "ignore"
+      }
+    ],
+    "consistent-default-export-name/default-export-match-filename": [
+      "error",
+      [null, "kebab"]
+    ],
+    "constructor-super": "error",
+    "eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "eslint-js/no-restricted-syntax": [
+      "error",
+      {
+        "message": "Use a named function declaration instead of const = function",
+        "selector": ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator[init.type=/^(ArrowFunctionExpression|FunctionExpression)$/]"
+      },
+      {
+        "message": "Don't destructure in callback parameters; use a named parameter instead",
+        "selector": "ArrowFunctionExpression > ObjectPattern, FunctionExpression > ObjectPattern"
+      },
+      {
+        "message": "Use message, index (or i), context, or event instead of msg, idx, ctx, or evt",
+        "selector": "VariableDeclarator > Identifier.id[name=/(msg|idx|ctx|evt)/i], :matches(FunctionDeclaration, FunctionExpression, ArrowFunctionExpression) > Identifier.params[name=/(msg|idx|ctx|evt)/i], :matches(FunctionDeclaration, FunctionExpression, ClassDeclaration, ClassExpression) > Identifier.id[name=/(msg|idx|ctx|evt)/i], :matches(ImportSpecifier, ImportDefaultSpecifier, ImportNamespaceSpecifier) > Identifier.local[name=/(msg|idx|ctx|evt)/i], ObjectPattern > Property > Identifier.value[name=/(msg|idx|ctx|evt)/i], ArrayPattern > Identifier.elements[name=/(msg|idx|ctx|evt)/i], AssignmentPattern > Identifier.left[name=/(msg|idx|ctx|evt)/i], RestElement > Identifier.argument[name=/(msg|idx|ctx|evt)/i], CatchClause > Identifier.param[name=/(msg|idx|ctx|evt)/i], ObjectExpression > Property[computed=false] > Identifier.key[name=/(msg|idx|ctx|evt)/i], :matches(PropertyDefinition, MethodDefinition)[computed=false] > Identifier.key[name=/(msg|idx|ctx|evt)/i], AssignmentExpression > MemberExpression.left[computed=false] > Identifier.property[name=/(msg|idx|ctx|evt)/i]"
+      },
+      {
+        "message": "Use message, index (or i), context, or event instead of msg, idx, ctx, or evt",
+        "selector": "ObjectExpression > Property > Literal.key[value=/(msg|idx|ctx|evt)/i], :matches(PropertyDefinition, MethodDefinition) > Literal.key[value=/(msg|idx|ctx|evt)/i], AssignmentExpression > MemberExpression.left[computed=true] > Literal.property[value=/(msg|idx|ctx|evt)/i]"
+      },
+      {
+        "message": "Use array destructuring for regex capture groups",
+        "selector": "MemberExpression[object.name=/^(match|.*Match)$/][computed=true][property.type='Literal'][property.value>0], MemberExpression[object.callee.property.name=/^(exec|match)$/][computed=true][property.type=\"Literal\"][property.value>0]:not([object.callee.property.name=\"match\"][object.arguments.0.regex.flags=/g/])"
+      },
+      {
+        "message": "Relative module imports must include a file extension",
+        "selector": ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/^\\.{1,2}\\//]:not([source.value=/\\.[^/]+$/])"
+      },
+      {
+        "message": "Assign regex capture results to match or a name ending in Match, or destructure them directly",
+        "selector": "VariableDeclarator[init.callee.property.name=\"match\"]:not([init.arguments.0.regex.flags=/g/]) > Identifier.id:not([name=/^(match|.*Match)$/]), VariableDeclarator[init.callee.property.name=\"exec\"] > Identifier.id:not([name=/^(match|.*Match)$/]), VariableDeclarator[init.type=\"LogicalExpression\"][init.left.callee.property.name=\"match\"]:not([init.left.arguments.0.regex.flags=/g/]) > Identifier.id:not([name=/^(match|.*Match)$/]), VariableDeclarator[init.type=\"LogicalExpression\"][init.left.callee.property.name=\"exec\"] > Identifier.id:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.callee.property.name=\"match\"]:not([right.arguments.0.regex.flags=/g/]) > Identifier.left:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.callee.property.name=\"exec\"] > Identifier.left:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.type=\"LogicalExpression\"][right.left.callee.property.name=\"match\"]:not([right.left.arguments.0.regex.flags=/g/]) > Identifier.left:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.type=\"LogicalExpression\"][right.left.callee.property.name=\"exec\"] > Identifier.left:not([name=/^(match|.*Match)$/]), ForOfStatement[right.callee.property.name=\"matchAll\"] > VariableDeclaration.left > VariableDeclarator > Identifier.id:not([name=/^(match|.*Match)$/])"
+      }
+    ],
+    "for-direction": "error",
+    "getter-return": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-class-assign": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-const-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-constant-condition": "error",
+    "no-control-regex": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-class-members": "error",
+    "no-dupe-else-if": "error",
+    "no-dupe-keys": "error",
+    "no-duplicate-case": "error",
+    "no-empty": "error",
+    "no-empty-character-class": "error",
+    "no-empty-pattern": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-func-assign": "error",
+    "no-global-assign": "error",
+    "no-import-assign": "error",
+    "no-invalid-regexp": "error",
+    "no-irregular-whitespace": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-new-native-nonconstructor": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-obj-calls": "error",
+    "no-prototype-builtins": "error",
+    "no-redeclare": "error",
+    "no-regex-spaces": "error",
+    "no-self-assign": "error",
+    "no-setter-return": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-this-before-super": "error",
+    "no-unassigned-vars": "error",
+    "no-undef": "error",
+    "no-unexpected-multiline": "error",
+    "no-unreachable": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-negation": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-labels": "error",
+    "no-unused-private-class-members": "error",
+    "no-unused-vars": "error",
+    "no-useless-assignment": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-escape": "error",
+    "no-with": "error",
+    "perfectionist/sort-imports": [
+      "error",
+      {
+        "ignoreCase": false,
+        "newlinesBetween": "ignore",
+        "order": "asc",
+        "type": "natural"
+      }
+    ],
+    "perfectionist/sort-objects": [
+      "error",
+      {
+        "type": "unsorted",
+        "useConfigurationIf": {
+          "objectType": "destructured"
+        }
+      },
+      {
+        "ignoreCase": false,
+        "order": "asc",
+        "partitionByNewLine": true,
+        "type": "natural"
+      }
+    ],
+    "prefer-const": "error",
+    "preserve-caught-error": "error",
+    "require-yield": "error",
+    "sort-imports": [
+      "error",
+      {
+        "ignoreDeclarationSort": true
+      }
+    ],
+    "use-isnan": "error",
+    "valid-typeof": "error"
+  }
+}

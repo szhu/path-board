@@ -1,0 +1,32 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "npm run lint:oxlint -- . && npm run lint:prettier -- --check .",
+    "lint:fix": "npm run lint:prettier -- --write --cache --cache-strategy content . && (npm run lint:oxlint -- --fix . || npm run lint:oxlint -- --fix .) && npm run lint:prettier -- --write --cache --cache-strategy content .",
+    "lint:oxlint": "oxlint --no-error-on-unmatched-pattern",
+    "lint:prettier": "prettier --ignore-unknown",
+    "lint:staged": "lint-staged",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*": [
+      "npm run lint:oxlint --",
+      "npm run lint:prettier -- --check"
+    ]
+  },
+  "devDependencies": {
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "eslint-plugin-consistent-default-export-name": "^0.1.0",
+    "eslint-plugin-perfectionist": "^5.14.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
+    "oxlint": "1.98.0",
+    "oxlint-plugin-comment-reflow": "0.2.1",
+    "oxlint-plugin-eslint": "1.98.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-jsdoc": "^1.8.1",
+    "prettier-plugin-packagejson": "^3.1.0",
+    "prettier-plugin-sort-json": "^4.3.0"
+  }
+}
