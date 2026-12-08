@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Preserve: Disable input zoom, not by making all input sizes above 16px. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta
+      name="format-detection"
+      content="telephone=no, address=no, email=no, date=no"
+    />
+    <meta name="theme-color" content="#10161e" />
+    <meta
+      name="description"
+      content="Live PATH departure board for Newport and Hoboken."
+    />
+    <title>PATH Departure Board</title>
+    <link rel="stylesheet" href="/board.css" />
+    <script type="module" src="/board.js"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="masthead">
+        <div class="wordmark" aria-label="PATH">PATH</div>
+        <div class="mast-divider"></div>
+        <h1>Departure board</h1>
+        <time id="clock" class="clock" aria-label="New York time"></time>
+      </header>
+      <div class="toolbar">
+        <nav aria-label="Station view" class="station-picker">
+          <button type="button" data-view="both" aria-pressed="true">
+            Both
+          </button>
+          <button type="button" data-view="NEW" aria-pressed="false">
+            Newport
+          </button>
+          <button type="button" data-view="HOB" aria-pressed="false">
+            Hoboken
+          </button>
+        </nav>
+        <button
+          class="refresh"
+          type="button"
+          aria-label="Refresh departures"
+          title="Refresh departures"
+        >
+          ↻
+        </button>
+      </div>
+      <div id="boards" class="boards">
+        <section class="unit" data-station="NEW" aria-labelledby="newport">
+          <header class="station-head"><h2 id="newport">Newport</h2></header>
+          <div class="display">
+            <div class="columns" aria-hidden="true">
+              <span>Destination</span><span>In</span>
+            </div>
+            <ul aria-label="Newport departures" class="departures"></ul>
+            <p class="empty">Connecting to PATH…</p>
+          </div>
+        </section>
+        <section class="unit" data-station="HOB" aria-labelledby="hoboken">
+          <header class="station-head"><h2 id="hoboken">Hoboken</h2></header>
+          <div class="display">
+            <div class="columns" aria-hidden="true">
+              <span>Destination</span><span>In</span>
+            </div>
+            <ul aria-label="Hoboken departures" class="departures"></ul>
+            <p class="empty">Connecting to PATH…</p>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <p id="status" class="status" role="status">
+          <span class="lamp" aria-hidden="true"></span
+          ><span id="status-text">Connecting</span>
+        </p>
+        <a href="https://www.panynj.gov/path/en/alerts.html"
+          >PATH service alerts</a
+        >
+      </footer>
+      <noscript>Turn on JavaScript to view live departures.</noscript>
+    </main>
+  </body>
+</html>
