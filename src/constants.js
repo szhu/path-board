@@ -5,4 +5,11 @@
 export const constants = {
   // Interval between live departure refreshes. Reviewed 2026-12.
   departuresRefreshMs: 20_000,
+  // Pointer movement that changes a press into a drag. Unreviewed; chosen
+  // 2026-12.
+  dragThresholdPx: 9,
+  // Time required to recognize a refresh-button long press. Reviewed 2026-12.
+  longPressMs: 500,
+  // Duration of the page fade before a full reload. Reviewed 2026-12.
+  pageFadeMs: 300,
 };

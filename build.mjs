@@ -5,20 +5,23 @@ const contentTypes = {
   ".css": "text/css",
   ".html": "text/html",
   ".js": "text/javascript",
+  ".png": "image/png",
+  ".webmanifest": "application/manifest+json",
 };
 
 await rm("dist", { force: true, recursive: true });
 const assets = {};
-const clientFiles = glob(["index.html", "*.css", "**/*.js"], {
-  cwd: "src",
-  exclude: ["worker.js"],
-});
+const clientFiles = glob(
+  ["index.html", "manifest.webmanifest", "icon-*.png", "*.css", "**/*.js"],
+  { cwd: "src", exclude: ["worker.js"] },
+);
 for await (const file of clientFiles) {
   const name = file.replaceAll("\\", "/");
   const type = contentTypes[extname(name)];
-  const body = await readFile("src/" + name, "utf8");
+  const binary = type === "image/png";
+  const body = await readFile("src/" + name, binary ? "base64" : "utf8");
   const path = name === "index.html" ? "/" : "/" + name;
-  assets[path] = { body, type };
+  assets[path] = { binary, body, type };
 }
 await mkdir("dist/server", { recursive: true });
 const worker = await readFile("src/worker.js", "utf8");

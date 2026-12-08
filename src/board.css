@@ -20,6 +20,18 @@
 body {
   margin: 0;
 }
+/* WebKit samples this fixed box for the status bar. Its empty content box paints nothing. */
+.status-bar-color {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1;
+  box-sizing: content-box;
+  padding-top: 11px;
+  height: 0;
+  background-color: var(--bg);
+  background-clip: content-box;
+  pointer-events: none;
+}
 button,
 a {
   touch-action: manipulation;
@@ -121,7 +133,7 @@ h1 {
     1.45rem system-ui,
     sans-serif;
 }
-.refresh[aria-disabled="true"] {
+.refresh[aria-busy="true"] {
   opacity: 0.58;
   cursor: progress;
 }
