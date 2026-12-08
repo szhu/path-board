@@ -78,6 +78,19 @@
           }
         ]
       }
+    },
+    {
+      "env": {
+        "browser": false,
+        "worker": true
+      },
+      "files": ["src/worker.js"],
+      "globals": {
+        "assets": "readonly"
+      },
+      "rules": {
+        "no-restricted-globals": "off"
+      }
     }
   ],
   "plugins": [],
