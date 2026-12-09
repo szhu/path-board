@@ -1,7 +1,12 @@
 import { constants } from "./constants.js";
+import { bindPageScroll } from "./page-scroll.js";
 import { setupStationMap } from "./station-map.js";
 import { adjacentStations, stationNames } from "./stations.js";
 
+document.documentElement.style.setProperty(
+  "--page-fade-duration",
+  constants.pageFadeMs + "ms",
+);
 document.documentElement.style.setProperty(
   "--interaction-feedback-duration",
   constants.interactionFeedbackMs + "ms",
@@ -300,7 +305,12 @@ document.addEventListener("visibilitychange", () => {
     loadDepartures();
   }
 });
+// Preserve: For the app when loading, start faded out and only fade in after
+// initializing and loading all non-network things like what the previously
+// selected station is.
 restoreSelection();
+bindPageScroll(document.querySelector("main"));
+document.documentElement.classList.add("ready");
 loadDepartures();
 setInterval(loadDepartures, constants.departuresRefreshMs);
 setInterval(() => {

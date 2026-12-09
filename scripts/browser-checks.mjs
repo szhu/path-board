@@ -60,6 +60,7 @@ async function openBoard(
   });
   await page.goto(origin + "/?" + query);
   await page.locator(".train").first().waitFor();
+  await page.locator("html.ready").waitFor();
   return {
     async advance(ms) {
       time = new Date(+time + ms);
