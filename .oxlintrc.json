@@ -86,7 +86,8 @@
       },
       "files": ["src/worker.js"],
       "globals": {
-        "assets": "readonly"
+        "assets": "readonly",
+        "stationCodes": "readonly"
       },
       "rules": {
         "no-restricted-globals": "off"

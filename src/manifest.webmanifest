@@ -1,6 +1,6 @@
 {
-  "background_color": "#10161e",
-  "description": "Live PATH departures from Newport and Hoboken.",
+  "background_color": "#d9eff9",
+  "description": "Live departures from every PATH station.",
   "display": "standalone",
   "icons": [
     {
@@ -15,5 +15,5 @@
   "scope": "/",
   "short_name": "PATH Board",
   "start_url": "/",
-  "theme_color": "#10161e"
+  "theme_color": "#d9eff9"
 }
