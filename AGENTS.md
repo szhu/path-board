@@ -1,3 +1,7 @@
+# Design
+
+Keep the design connected to PATH's physical trains, stations, and signs.
+
 # Code
 
 Avoid unreviewed opinionated decisions. Simplify them or ask for review.

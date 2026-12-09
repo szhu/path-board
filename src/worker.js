@@ -1,5 +1,4 @@
 const ridePath = "https://www.panynj.gov/bin/portauthority/ridepath.json";
-const stationCodes = ["NEW", "HOB"];
 const freshnessLimit = 4 * 60_000;
 let snapshot;
 let inFlight;

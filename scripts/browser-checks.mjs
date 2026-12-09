@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chromium } from "playwright-core";
+
+const { default: worker } = await import("../dist/server/index.js");
+
+const initialTime = new Date("2026-12-01T15:00:00Z");
+
+async function openBoard(
+  t,
+  { query = "station=GRV", reducedMotion = "reduce" } = {},
+) {
+  let time = initialTime;
+  let failed = false;
+  const origin = "http://localhost";
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion,
+    viewport: { height: 844, width: 390 },
+  });
+  page.setDefaultTimeout(5000);
+  await page.clock.setFixedTime(time);
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/departures") {
+      if (failed) return route.fulfill({ status: 503 });
+      return route.fulfill({
+        headers: { Date: time.toUTCString() },
+        json: {
+          checkedAt: +time,
+          stations: {
+            GRV: {
+              departures: [
+                {
+                  arrivesAt: +initialTime + 120_000,
+                  color: "#d93a30",
+                  expiresAt: +initialTime + 150_000,
+                  name: "World Trade Center",
+                  target: "WTC",
+                },
+              ],
+              updatedAt: +initialTime,
+            },
+          },
+        },
+      });
+    }
+    const response = await worker.fetch(new Request(url));
+    return route.fulfill({
+      body: Buffer.from(await response.arrayBuffer()),
+      headers: Object.fromEntries(response.headers),
+      status: response.status,
+    });
+  });
+  await page.goto(origin + "/?" + query);
+  await page.locator(".train").first().waitFor();
+  return {
+    async advance(ms) {
+      time = new Date(+time + ms);
+      await page.clock.setFixedTime(time);
+    },
+    failRefresh() {
+      failed = true;
+    },
+    page,
+    refresh() {
+      return page.locator(".refresh").evaluate((button) => button.click());
+    },
+  };
+}
+
+test("the retrieval clock changes only after a successful refresh", async (t) => {
+  const { page, advance, refresh, failRefresh } = await openBoard(t);
+  const clock = page.locator("#clock");
+  assert.equal(await clock.textContent(), "10:00:00 AM ET");
+  await advance(5000);
+  assert.equal(await clock.textContent(), "10:00:00 AM ET");
+  await refresh();
+  await page.waitForFunction(
+    () =>
+      globalThis.document.querySelector("#clock").textContent ===
+      "10:00:05 AM ET",
+  );
+  assert.equal(await clock.textContent(), "10:00:05 AM ET");
+  failRefresh();
+  await refresh();
+  await page.waitForFunction(
+    () => globalThis.document.querySelector("#clock").hidden,
+  );
+  assert.equal(
+    await page.locator("#feed-status").textContent(),
+    "Couldn’t refresh",
+  );
+  assert.equal(await page.locator(".train").count(), 1);
+});

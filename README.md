@@ -15,17 +15,19 @@ npm run dev
 Open [localhost:3000](http://localhost:3000). The server restarts when you edit files in `src/`, `build.mjs`, or `dev.mjs`. Refresh the browser to see your changes.
 
 ```sh
+npm test
 npm run lint
 npm run build
 ```
 
 The build produces a self-contained Worker in `dist/server/index.js`.
 
-Regenerate the README screenshot:
+Regenerate the README screenshot and run the browser spot checks:
 
 ```sh
 npx playwright-core install chromium
 npm run screenshots
+npm run test:browser
 ```
 
 The script uses the built app, a 390 × 844 viewport, and the saved PATH departures from December 14, 2026 in `scripts/screenshot-data.json`. Set `CHROMIUM_PATH` to use an existing Chromium executable.

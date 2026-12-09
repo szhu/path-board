@@ -1,5 +1,6 @@
 import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
+import { stationNames } from "./src/stations.js";
 
 const contentTypes = {
   ".css": "text/css",
@@ -25,7 +26,9 @@ for await (const file of clientFiles) {
 }
 await mkdir("dist/server", { recursive: true });
 const worker = await readFile("src/worker.js", "utf8");
+const stations =
+  "const stationCodes = " + JSON.stringify(Object.keys(stationNames)) + ";\n";
 await writeFile(
   "dist/server/index.js",
-  "const assets = " + JSON.stringify(assets) + ";\n" + worker,
+  "const assets = " + JSON.stringify(assets) + ";\n" + stations + worker,
 );

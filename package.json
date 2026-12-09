@@ -10,7 +10,9 @@
     "lint:prettier": "prettier --ignore-unknown",
     "lint:staged": "lint-staged",
     "prepare": "husky",
-    "screenshots": "npm run build && node scripts/screenshots.mjs"
+    "screenshots": "npm run build && node scripts/screenshots.mjs",
+    "test": "node --test",
+    "test:browser": "npm run build && node --test scripts/browser-checks.mjs"
   },
   "lint-staged": {
     "*": [

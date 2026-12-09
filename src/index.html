@@ -11,10 +11,10 @@
       name="format-detection"
       content="telephone=no, address=no, email=no, date=no"
     />
-    <meta name="theme-color" content="#10161e" />
+    <meta name="theme-color" content="#d9eff9" />
     <meta
       name="description"
-      content="Live PATH departure board for Newport and Hoboken."
+      content="Live departures from every PATH station."
     />
     <meta name="apple-mobile-web-app-title" content="PATH Board" />
     <title>PATH Board</title>
@@ -28,64 +28,65 @@
     <div class="status-bar-color" aria-hidden="true"></div>
     <main class="shell">
       <header class="masthead">
-        <div class="wordmark" aria-label="PATH">PATH</div>
-        <div class="mast-divider"></div>
-        <h1>Departure board</h1>
-        <time id="clock" class="clock" aria-label="New York time"></time>
-      </header>
-      <div class="toolbar">
-        <nav aria-label="Station view" class="station-picker">
-          <button type="button" data-view="both" aria-pressed="true">
-            Both
-          </button>
-          <button type="button" data-view="NEW" aria-pressed="false">
-            Newport
-          </button>
-          <button type="button" data-view="HOB" aria-pressed="false">
-            Hoboken
-          </button>
-        </nav>
+        <h1>
+          <span class="wordmark">PATH</span
+          ><span class="title-label">Departure board</span>
+        </h1>
         <button
           class="refresh"
           type="button"
           aria-label="Refresh departures"
           aria-description="Press and hold to reload the page"
+          title="Refresh departures. Hold to reload the page."
         >
           ↻
         </button>
+      </header>
+
+      <div class="picker">
+        <label for="primary">Station</label>
+        <div class="select-wrap"><select id="primary"></select></div>
       </div>
-      <div id="boards" class="boards">
-        <section class="unit" data-station="NEW" aria-labelledby="newport">
-          <header class="station-head"><h2 id="newport">Newport</h2></header>
-          <div class="display">
-            <div class="columns" aria-hidden="true">
-              <span>Destination</span><span>In</span>
-            </div>
-            <ul aria-label="Newport departures" class="departures"></ul>
-            <p class="empty">Connecting to PATH…</p>
-          </div>
-        </section>
-        <section class="unit" data-station="HOB" aria-labelledby="hoboken">
-          <header class="station-head"><h2 id="hoboken">Hoboken</h2></header>
-          <div class="display">
-            <div class="columns" aria-hidden="true">
-              <span>Destination</span><span>In</span>
-            </div>
-            <ul aria-label="Hoboken departures" class="departures"></ul>
-            <p class="empty">Connecting to PATH…</p>
-          </div>
-        </section>
-      </div>
-      <footer>
-        <p id="status" class="status" role="status">
-          <span class="lamp" aria-hidden="true"></span
-          ><span id="status-text">Connecting</span>
-        </p>
-        <a href="https://www.panynj.gov/path/en/alerts.html"
-          >PATH service alerts</a
+      <div id="primary-board"></div>
+
+      <div class="picker adjacent-picker">
+        <label for="adjacent">Adjacent station</label>
+        <div class="select-wrap">
+          <select id="adjacent">
+            <option value="">None</option>
+          </select>
+        </div>
+        <button
+          type="button"
+          id="clear-adjacent"
+          class="clear"
+          aria-label="Clear adjacent station"
+          hidden
         >
+          Clear
+        </button>
+      </div>
+      <div id="adjacent-board" hidden></div>
+
+      <footer class="ticker">
+        <div class="ticker-status">
+          <span id="feed-status" role="status">Connecting</span>
+          <time
+            id="clock"
+            title="Last successful departure feed retrieval, Eastern time"
+          ></time>
+        </div>
+        <a href="https://www.panynj.gov/path/en/alerts.html">Service alerts</a>
       </footer>
       <noscript>Turn on JavaScript to view live departures.</noscript>
     </main>
+
+    <template id="station-board">
+      <section class="unit">
+        <header class="station-head"><h2></h2></header>
+        <ul class="departures"></ul>
+        <p class="empty">Connecting to PATH…</p>
+      </section>
+    </template>
   </body>
 </html>
