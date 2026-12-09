@@ -1,8 +1,12 @@
 import { constants } from "./constants.js";
 import { bindPageScroll } from "./page-scroll.js";
 import { setupStationMap } from "./station-map.js";
-import { adjacentStations, stationNames } from "./stations.js";
+import { adjacentStations, routes, stationNames } from "./stations.js";
 
+document.documentElement.style.setProperty(
+  "--board-animation-duration",
+  constants.boardAnimationMs + "ms",
+);
 document.documentElement.style.setProperty(
   "--page-fade-duration",
   constants.pageFadeMs + "ms",
@@ -15,18 +19,53 @@ document.documentElement.style.setProperty(
 const mapTrigger = document.querySelector("#primary");
 const primaryName = document.querySelector("#primary-name");
 const template = document.querySelector("#station-board");
+const cautionIcon = document.querySelector("#route-caution-icon");
 const refresh = document.querySelector(".refresh");
 const clock = document.querySelector("#clock");
 const status = document.querySelector("#feed-status");
 const ticker = status.parentElement;
-const clockFormat = new Intl.DateTimeFormat("en-US", {
+const timeOptions = {
   hour: "numeric",
   minute: "2-digit",
-  second: "2-digit",
   timeZone: "America/New_York",
+};
+const timeFormat = new Intl.DateTimeFormat("en-US", timeOptions);
+const clockFormat = new Intl.DateTimeFormat("en-US", {
+  ...timeOptions,
+  second: "2-digit",
 });
 const freshnessLimit = 4 * 60_000;
 let data;
+let lineByColor = new Map();
+let alertLines = new Set();
+const lines = routes.map((stops) => {
+  const ends = [stops[0], stops.at(-1)];
+  return { code: ends.join("-"), ends, stops };
+});
+
+function identifyLines(stations) {
+  const candidates = new Map();
+  for (const [station, board] of Object.entries(stations)) {
+    for (const { target, color } of board?.departures ?? []) {
+      if (!color) continue;
+      const possible = lines.filter(
+        (line) => line.stops.includes(station) && line.ends.includes(target),
+      );
+      if (!possible.length) continue;
+      const previous = candidates.get(color) ?? lines;
+      candidates.set(
+        color,
+        previous.filter((line) => possible.includes(line)),
+      );
+    }
+  }
+  return new Map(
+    [...candidates]
+      .filter(([, matches]) => matches.length === 1)
+      .map(([color, [line]]) => [color, line.code]),
+  );
+}
+
 let failed = false;
 let loading = false;
 let reloading = false;
@@ -130,7 +169,7 @@ function restoreSelection() {
     setSelection(savedStation, savedAdjacent);
 }
 
-function trainRow(train, minutes) {
+function trainRow(train, minutes, caution) {
   const row = element("li", "train");
   const route = element("span", "route");
   route.setAttribute("aria-hidden", "true");
@@ -145,7 +184,18 @@ function trainRow(train, minutes) {
   } else {
     eta.textContent = "Due";
   }
-  row.append(route, name, eta);
+  const markers = element("span", "route-markers");
+  markers.append(route);
+  if (caution) {
+    const badge = element("button", "route-caution");
+    badge.append(cautionIcon.content.cloneNode(true));
+    badge.type = "button";
+    badge.setAttribute("aria-label", "Show service alerts for " + caution);
+    badge.setAttribute("aria-controls", "alerts-panel");
+    badge.addEventListener("click", revealAlerts);
+    markers.append(badge);
+  }
+  row.append(markers, name, eta);
   return row;
 }
 
@@ -160,10 +210,17 @@ function renderBoard(board, code, now) {
       : station.departures
           .filter((train) => train.expiresAt >= now)
           .slice(0, 4)
-          .map((train) => ({
-            minutes: Math.max(0, Math.round((train.arrivesAt - now) / 60_000)),
-            train,
-          }));
+          .map((train) => {
+            const line = lineByColor.get(train.color);
+            return {
+              caution: alertLines.has(line) ? line : undefined,
+              minutes: Math.max(
+                0,
+                Math.round((train.arrivesAt - now) / 60_000),
+              ),
+              train,
+            };
+          });
   let notice = "";
   if (!data && !failed) notice = "Connecting to PATH…";
   else if (delayed) notice = "Predictions are out of date.";
@@ -176,7 +233,7 @@ function renderBoard(board, code, now) {
     board.title.textContent = stationNames[code];
     board.list.setAttribute("aria-label", stationNames[code] + " departures");
     board.list.replaceChildren(
-      ...trains.map((row) => trainRow(row.train, row.minutes)),
+      ...trains.map((row) => trainRow(row.train, row.minutes, row.caution)),
     );
     board.list.hidden = !trains.length;
     board.empty.hidden = !notice;
@@ -217,6 +274,7 @@ async function loadDepartures() {
     const serverTime = Date.parse(response.headers.get("Date"));
     if (Number.isFinite(serverTime)) timeOffset = serverTime - Date.now();
     data = await response.json();
+    lineByColor = identifyLines(data.stations);
     // Preserve: Display the time departures were last retrieved, rather than
     // the current time.
     clock.textContent = clockFormat.format(data.checkedAt) + " ET";
@@ -228,6 +286,123 @@ async function loadDepartures() {
     loading = false;
     if (!reloading) refresh.removeAttribute("aria-busy");
     render();
+  }
+}
+
+const alertsToggle = document.querySelector("#alerts-toggle");
+const alertsPanel = document.querySelector("#alerts-panel");
+const alertsInfo = document.querySelector("#alerts-info");
+const alertsList = document.querySelector("#alerts-list");
+let alertsPending = false;
+let alertSignature;
+let alertsCheckedAt;
+
+function setAlertsOpen(open) {
+  alertsPanel.inert = !open;
+  alertsToggle.setAttribute("aria-expanded", String(open));
+  if (
+    open &&
+    (!alertsCheckedAt ||
+      Date.now() - alertsCheckedAt >= constants.alertsRefreshMs)
+  )
+    loadAlerts();
+}
+
+alertsToggle.addEventListener("click", () => setAlertsOpen(alertsPanel.inert));
+
+// Preserve: For lines mentioned in service alerts, show a small uncolored
+// caution badge next to the circle. When you click it, open service alerts,
+// smooth scrolling to show all of them.
+async function revealAlerts() {
+  setAlertsOpen(true);
+  await new Promise(requestAnimationFrame);
+  await Promise.allSettled(
+    alertsPanel.getAnimations().map((animation) => animation.finished),
+  );
+  if (alertsPanel.inert) return;
+  alertsToggle.focus({ preventScroll: true });
+  const bounds = alertsPanel.getBoundingClientRect();
+  alertsPanel.scrollIntoView({
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+    block: bounds.height > window.innerHeight ? "start" : "nearest",
+  });
+}
+
+async function loadAlerts() {
+  if (alertsPending || document.hidden || reloading) return;
+  alertsPending = true;
+  try {
+    const response = await fetch("/api/alerts", {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("Alerts unavailable");
+    // Preserve: As for filtering, I just want to display what they display on
+    // the website.
+    const { notices } = await response.json();
+    const signature = JSON.stringify(notices);
+    if (signature !== alertSignature) {
+      alertsList.replaceChildren(
+        ...notices.map((notice) => {
+          const item = document.createElement("li");
+          if (notice.timestamp)
+            item.append(
+              element(
+                "time",
+                "alert-time",
+                timeFormat.format(notice.timestamp) + " ET",
+              ),
+            );
+          const body = notice.timestamp
+            ? notice.message.replace(/^\d{1,2}:\d{2} [AP]M:\s*/i, "")
+            : notice.message;
+          item.append(document.createTextNode(body));
+          return item;
+        }),
+      );
+      const mentioned = new Set(
+        notices
+          .flatMap(
+            (notice) =>
+              notice.message
+                .toUpperCase()
+                .match(/\b[A-Z0-9]+\s*[-–—]\s*[A-Z0-9]+\b/g) ?? [],
+          )
+          .map((code) =>
+            code
+              .replace(/\s/g, "")
+              .replace(/[–—]/g, "-")
+              .replace(/\b33\b/g, "33S"),
+          ),
+      );
+      alertLines = new Set(
+        lines
+          .filter(
+            (route) =>
+              mentioned.has(route.code) ||
+              mentioned.has([route.ends[1], route.ends[0]].join("-")),
+          )
+          .map((line) => line.code),
+      );
+      alertSignature = signature;
+      render();
+    }
+    alertsCheckedAt = Date.now();
+    alertsToggle.textContent =
+      notices.length +
+      (notices.length === 1 ? " service alert" : " service alerts");
+    alertsInfo.hidden = notices.length > 0;
+    alertsInfo.textContent = notices.length ? "" : "No notices from PATH.";
+  } catch {
+    alertsToggle.textContent = "Service alerts";
+    alertsInfo.hidden = false;
+    alertsInfo.textContent = alertSignature
+      ? "Update unavailable. Showing the last received notices."
+      : "Service alerts are unavailable.";
+    alertsCheckedAt = undefined;
+  } finally {
+    alertsPending = false;
   }
 }
 
@@ -270,6 +445,7 @@ function bindRefresh() {
     if (reloading || (suppressClick && (event.detail || event.pointerType)))
       return;
     loadDepartures();
+    loadAlerts();
   });
 }
 
@@ -303,6 +479,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     render();
     loadDepartures();
+    loadAlerts();
   }
 });
 // Preserve: For the app when loading, start faded out and only fade in after
@@ -311,6 +488,8 @@ document.addEventListener("visibilitychange", () => {
 restoreSelection();
 bindPageScroll(document.querySelector("main"));
 document.documentElement.classList.add("ready");
+loadAlerts();
+setInterval(loadAlerts, constants.alertsRefreshMs);
 loadDepartures();
 setInterval(loadDepartures, constants.departuresRefreshMs);
 setInterval(() => {

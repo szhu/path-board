@@ -172,6 +172,29 @@ h2 {
 .train + .train {
   border-top: 1px solid #dbe2e5;
 }
+.route-markers {
+  position: relative;
+  display: grid;
+}
+.route-caution {
+  position: absolute;
+  inset: 50% auto auto -7px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: start end;
+  inline-size: 32px;
+  block-size: 30px;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 2px 0 0;
+  background: transparent;
+}
+.route-caution-icon {
+  display: block;
+  inline-size: 15px;
+  block-size: 15px;
+  color: var(--ink);
+}
 .route {
   inline-size: 17px;
   aspect-ratio: 1;
@@ -218,7 +241,7 @@ h2 {
   font-size: 0.77rem;
 }
 .ticker-status,
-.ticker a {
+.ticker button {
   display: flex;
   align-items: center;
 }
@@ -243,13 +266,13 @@ h2 {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.ticker a {
+.ticker button {
   padding-inline: 3px 9px;
   color: inherit;
   text-underline-offset: 3px;
   white-space: nowrap;
 }
-.ticker a:focus-visible {
+.ticker button:focus-visible {
   outline-color: white;
   outline-offset: -3px;
 }
@@ -482,12 +505,69 @@ body:has(#station-map[open]) {
     opacity: 0;
   }
 }
-button {
+#alerts-toggle {
+  border: 0;
+  background: transparent;
+  font-weight: 650;
+}
+#alerts-panel {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows var(--board-animation-duration) ease,
+    opacity var(--interaction-feedback-duration) ease;
+}
+#alerts-panel[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.alerts-clip {
+  overflow: hidden;
+  min-height: 0;
+}
+.alerts-content {
+  margin-top: 5px;
+  padding: 10px;
+  background: var(--screen);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 0.85rem;
+}
+#alerts-info {
+  margin: 0;
+  color: var(--blue);
+}
+#alerts-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#alerts-list li {
+  padding-block: 8px;
+}
+#alerts-list li + li {
+  border-top: 1px solid var(--line);
+}
+.alert-time {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--blue);
+}
+.alerts-content a {
+  display: inline-block;
+  color: var(--blue);
+  padding-block: 6px;
+}
+button,
+.alerts-content a {
   transition:
     background-color 100ms ease-out,
     opacity var(--interaction-feedback-duration) ease-out;
 }
-button:active {
+button:active,
+#alerts-toggle:active,
+.alerts-content a:active {
   background-color: rgb(0 27 47 / 16%);
 }
 .map-station:active {
@@ -500,7 +580,9 @@ button:active {
   .ready .shell {
     animation: none;
   }
-  button {
+  #alerts-panel,
+  button,
+  .alerts-content a {
     transition: none;
   }
 }

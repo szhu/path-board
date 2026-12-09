@@ -86,9 +86,46 @@ async function getDepartureResponse() {
   }
 }
 
+let recentAlerts;
+let alertsRequest;
+
+async function pollAlerts() {
+  const url = "https://www.panynj.gov/bin/portauthority/alerts?agency=PATH";
+  const response = await fetch(url, { signal: AbortSignal.timeout(7500) });
+  if (!response.ok) throw new Error("Alerts unavailable");
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error("Invalid alerts feed");
+  const notices = rows.map((row) => {
+    const message = row?.SentMessage?.trim();
+    if (!message) throw new Error("Missing alert message");
+    const timestamp = Number(row.sentdate2?.match(/\d+/)?.[0]) || 0;
+    return { message, timestamp };
+  });
+  recentAlerts = { checkedAt: Date.now(), notices };
+}
+
+async function getAlerts() {
+  const headers = { "Cache-Control": "no-store" };
+  try {
+    if (!recentAlerts || Date.now() - recentAlerts.checkedAt >= 60_000) {
+      alertsRequest ??= pollAlerts().finally(() => {
+        alertsRequest = undefined;
+      });
+      await alertsRequest;
+    }
+    return Response.json(recentAlerts, { headers });
+  } catch {
+    return Response.json(
+      { error: "Alerts unavailable" },
+      { headers, status: 502 },
+    );
+  }
+}
+
 export default {
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === "/api/alerts") return getAlerts();
     if (path === "/api/departures") return getDepartureResponse();
     if (!Object.hasOwn(assets, path))
       return new Response("Not found", { status: 404 });

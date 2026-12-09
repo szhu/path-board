@@ -1,4 +1,51 @@
 {
+  "alerts": [
+    {
+      "SentMessage": "05:37 PM: NWK-WTC, JSQ-33 resuming normal service. The earlier network communication problem has been resolved between JSQ, Grove St.\n\nAlternate Travel: https://www.panynj.gov/path_alt",
+      "Subject": "PATHAlert Final Update: Network Communication Failure",
+      "TemplateName": "PATH - Network Communication Failure",
+      "ebid": 2897111670939811,
+      "messageid": 107764,
+      "sentdate2": "/Date(1797287820285)/",
+      "state": "Closed"
+    },
+    {
+      "SentMessage": "05:03 PM: NWK-WTC, JSQ-33 delayed. Train experiencing network communication problems between JSQ, Grove St.\n\nAlternate Travel: https://www.panynj.gov/path_alt",
+      "Subject": "PATHAlert: Network Communication Failure",
+      "TemplateName": "PATH - Network Communication Failure",
+      "ebid": 2897111670939811,
+      "messageid": 107763,
+      "sentdate2": "/Date(1797285790420)/",
+      "state": "Closed"
+    },
+    {
+      "SentMessage": "We are working to provide normal PATH service for today’s evening commute, but delays and disruptions are possible. Allow extra travel time and check the RidePATH app and our social feeds for service updates and travel alternatives. Thank you for your patience.",
+      "Subject": "PATH is working to provide normal PATH service for Monday 12/14/26 PM rush",
+      "TemplateName": "PATH - Statement - Singal Issues - 12/14/2026 - PM rush",
+      "ebid": 2896836793040607,
+      "messageid": 107762,
+      "sentdate2": "/Date(1797285600525)/",
+      "state": "Closed"
+    },
+    {
+      "SentMessage": "We are working to provide normal PATH service for today’s evening commute, but delays and disruptions are possible. Allow extra travel time and check the RidePATH app and our social feeds for service updates and travel alternatives. Thank you for your patience.",
+      "Subject": "PATH is working to provide normal PATH service for Monday 12/14/26 PM rush",
+      "TemplateName": "PATH - Statement - Singal Issues - 12/14/2026 - PM rush",
+      "ebid": 2896836793034706,
+      "messageid": 107758,
+      "sentdate2": "/Date(1797278400656)/",
+      "state": "Closed"
+    },
+    {
+      "SentMessage": "We are working to provide normal PATH service for today’s evening commute, but delays and disruptions are possible. Allow extra travel time and check the RidePATH app and our social feeds for service updates and travel alternatives. Thank you for your patience.",
+      "Subject": "PATH is working to provide normal PATH service for Monday 12/14/26 PM rush",
+      "TemplateName": "PATH - Statement - Singal Issues - 12/14/2026 - PM rush",
+      "ebid": 2896905512493427,
+      "messageid": 107757,
+      "sentdate2": "/Date(1797272071181)/",
+      "state": "Open"
+    }
+  ],
   "capturedAt": "2026-12-15T00:13:11+00:00",
   "departures": {
     "results": [

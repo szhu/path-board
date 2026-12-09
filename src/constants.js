@@ -3,6 +3,11 @@
 // was chosen or reviewed. If a constant is local to a file and also
 // unopinionated, then it’s OK to put it in that file instead of the shared one.
 export const constants = {
+  // How often to fetch alerts, including when opening the alerts panel.
+  // Reviewed 2026-12.
+  alertsRefreshMs: 60_000,
+  // Duration of alert panel layout transitions. Reviewed 2026-12.
+  boardAnimationMs: 300,
   // Interval between live departure refreshes. Reviewed 2026-12.
   departuresRefreshMs: 20_000,
   // Pointer movement that changes a press into a drag. Unreviewed; chosen
