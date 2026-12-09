@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { matchTrainRows } from "../src/train-rows.js";
+
+function row(seconds, target = "WTC", color = "red") {
+  return { arrivesAt: seconds * 1000, color, target };
+}
+
+test("an exact prediction match is preferred over a nearby new row", () => {
+  const previous = matchTrainRows([], [row(100)]);
+  const incoming = matchTrainRows(previous, [row(110), row(100)]);
+  assert.equal(incoming[1].rowKey, previous[0].rowKey);
+  assert.notEqual(incoming[0].rowKey, previous[0].rowKey);
+});
+
+test("same-time trains on different routes are distinct", () => {
+  const previous = matchTrainRows([], [row(100)]);
+  const incoming = matchTrainRows(previous, [
+    row(100, "HOB"),
+    row(100, "WTC", "green"),
+  ]);
+  assert.ok(incoming.every((train) => train.rowKey !== previous[0].rowKey));
+});

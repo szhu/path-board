@@ -6,7 +6,10 @@ export const constants = {
   // How often to fetch alerts, including when opening the alerts panel.
   // Reviewed 2026-12.
   alertsRefreshMs: 60_000,
-  // Duration of alert panel layout transitions. Reviewed 2026-12.
+  // Maximum difference in predicted departure times when matching displayed
+  // rows. Reviewed 2026-12.
+  arrivalMatchToleranceMs: 60_000,
+  // Duration of departure board and train row transitions. Reviewed 2026-12.
   boardAnimationMs: 300,
   // Interval between live departure refreshes. Reviewed 2026-12.
   departuresRefreshMs: 20_000,

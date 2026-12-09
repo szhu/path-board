@@ -2,6 +2,7 @@ import { constants } from "./constants.js";
 import { bindPageScroll } from "./page-scroll.js";
 import { setupStationMap } from "./station-map.js";
 import { adjacentStations, routes, stationNames } from "./stations.js";
+import { matchTrainRows } from "./train-rows.js";
 
 document.documentElement.style.setProperty(
   "--board-animation-duration",
@@ -35,6 +36,7 @@ const clockFormat = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 const freshnessLimit = 4 * 60_000;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let data;
 let lineByColor = new Map();
 let alertLines = new Set();
@@ -91,6 +93,7 @@ function setupBoard(slot) {
     list: mount.querySelector(".departures"),
     mount,
     title,
+    unit: title.closest(".unit"),
   };
 }
 
@@ -169,14 +172,18 @@ function restoreSelection() {
     setSelection(savedStation, savedAdjacent);
 }
 
-function trainRow(train, minutes, caution) {
+function trainRow({ train, minutes, departed, caution, rowKey }) {
   const row = element("li", "train");
+  row.dataset.rowKey = rowKey;
   const route = element("span", "route");
   route.setAttribute("aria-hidden", "true");
   if (train.color) route.style.setProperty("--route", train.color);
   const name = element("span", "destination", train.name);
   const eta = element("span", "eta");
-  if (minutes) {
+  if (departed) {
+    eta.textContent = "Departed";
+    eta.title = "Based on PATH’s last prediction";
+  } else if (minutes) {
     eta.append(
       element("span", "eta-value", String(minutes)),
       element("span", "minutes", "min"),
@@ -199,7 +206,42 @@ function trainRow(train, minutes, caution) {
   return row;
 }
 
-function renderBoard(board, code, now) {
+// Ignore subpixel changes in row position or board height. Reviewed 2026-12.
+const minAnimationMovementPx = 1;
+const rowMotion = {
+  duration: constants.boardAnimationMs,
+  easing: "ease-in-out",
+};
+
+function animateRefreshedRows(board, rows, before, oldHeight) {
+  const top = board.list.getBoundingClientRect().top;
+  for (const row of rows) {
+    if (!row.getClientRects().length) continue;
+    const oldTop = before.get(row.dataset.rowKey);
+    if (oldTop === undefined)
+      row.animate([{ opacity: 0 }, { opacity: 1 }], rowMotion);
+    else {
+      const offset = oldTop - (row.getBoundingClientRect().top - top);
+      if (Math.abs(offset) >= minAnimationMovementPx)
+        row.animate(
+          [
+            { transform: "translateY(" + offset + "px)" },
+            { transform: "none" },
+          ],
+          rowMotion,
+        );
+    }
+  }
+  const height = board.unit.getBoundingClientRect().height;
+  if (Math.abs(oldHeight - height) >= minAnimationMovementPx) {
+    board.unit.animate(
+      [{ height: oldHeight + "px" }, { height: height + "px" }],
+      rowMotion,
+    );
+  }
+}
+
+function renderBoard(board, code, now, animateRows) {
   const station = data?.stations[code];
   const delayed = Boolean(
     station?.updatedAt && now - station.updatedAt > freshnessLimit,
@@ -208,19 +250,22 @@ function renderBoard(board, code, now) {
     !station || delayed
       ? []
       : station.departures
-          .filter((train) => train.expiresAt >= now)
-          .slice(0, 4)
           .map((train) => {
             const line = lineByColor.get(train.color);
             return {
               caution: alertLines.has(line) ? line : undefined,
+              // Preserve: Keep rows getting aged out but show that they are
+              // getting aged out by saying Left or Departed.
+              departed: train.expiresAt < now,
               minutes: Math.max(
                 0,
                 Math.round((train.arrivesAt - now) / 60_000),
               ),
+              rowKey: String(train.rowKey),
               train,
             };
-          });
+          })
+          .slice(0, 4);
   let notice = "";
   if (!data && !failed) notice = "Connecting to PATH…";
   else if (delayed) notice = "Predictions are out of date.";
@@ -229,25 +274,37 @@ function renderBoard(board, code, now) {
   else if (!trains.length) notice = "No upcoming trains in the feed.";
   const signature = JSON.stringify([code, trains, notice]);
   if (board.signature !== signature) {
+    const animate = animateRows && board.station === code;
+    const oldHeight = animate ? board.unit.getBoundingClientRect().height : 0;
+    const before = new Map();
+    if (animate) {
+      const top = board.list.getBoundingClientRect().top;
+      for (const row of board.list.children) {
+        if (row.getClientRects().length)
+          before.set(row.dataset.rowKey, row.getBoundingClientRect().top - top);
+      }
+    }
     board.signature = signature;
+    board.station = code;
     board.title.textContent = stationNames[code];
     board.list.setAttribute("aria-label", stationNames[code] + " departures");
-    board.list.replaceChildren(
-      ...trains.map((row) => trainRow(row.train, row.minutes, row.caution)),
-    );
+    const rows = trains.map(trainRow);
+    board.list.replaceChildren(...rows);
     board.list.hidden = !trains.length;
     board.empty.hidden = !notice;
     board.empty.textContent = notice;
+    if (animate) animateRefreshedRows(board, rows, before, oldHeight);
   }
   return delayed || Boolean(data && !station);
 }
 
-function render() {
+function render(animateRows = false) {
   if (reloading) return;
   const now = Date.now() + timeOffset;
-  const primaryDelayed = primary && renderBoard(primaryBoard, primary, now);
+  const primaryDelayed =
+    primary && renderBoard(primaryBoard, primary, now, animateRows);
   const adjacentDelayed =
-    secondary && renderBoard(adjacentBoard, secondary, now);
+    secondary && renderBoard(adjacentBoard, secondary, now, animateRows);
   // Preserve: Omit the time when we couldn’t refresh so that the layout
   // definitely accommodates it.
   clock.hidden = failed;
@@ -266,6 +323,7 @@ async function loadDepartures() {
   if (loading || reloading || document.hidden) return;
   loading = true;
   refresh.setAttribute("aria-busy", "true");
+  let animateRows = false;
   try {
     const response = await fetch("/api/departures", {
       signal: AbortSignal.timeout(10_000),
@@ -273,7 +331,23 @@ async function loadDepartures() {
     if (!response.ok) throw new Error("Feed unavailable");
     const serverTime = Date.parse(response.headers.get("Date"));
     if (Number.isFinite(serverTime)) timeOffset = serverTime - Date.now();
-    data = await response.json();
+    const next = await response.json();
+    if (next.checkedAt !== data?.checkedAt) {
+      const recent = data && next.checkedAt - data.checkedAt <= 90_000;
+      for (const [code, station] of Object.entries(next.stations)) {
+        if (!station) continue;
+        station.departures = matchTrainRows(
+          recent ? (data.stations[code]?.departures ?? []) : [],
+          station.departures,
+        );
+      }
+      animateRows =
+        Boolean(data) &&
+        !document.hidden &&
+        !reducedMotion.matches &&
+        !document.activeViewTransition;
+      data = next;
+    }
     lineByColor = identifyLines(data.stations);
     // Preserve: Display the time departures were last retrieved, rather than
     // the current time.
@@ -285,7 +359,7 @@ async function loadDepartures() {
   } finally {
     loading = false;
     if (!reloading) refresh.removeAttribute("aria-busy");
-    render();
+    render(animateRows);
   }
 }
 
