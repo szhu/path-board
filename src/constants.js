@@ -13,7 +13,7 @@ export const constants = {
   interactionFeedbackMs: 150,
   // Time required to recognize a refresh-button long press. Reviewed 2026-12.
   longPressMs: 500,
-  // Duration of the page fade before a full reload. Reviewed 2026-12.
+  // Duration of the page fade in and out. Reviewed 2026-12.
   pageFadeMs: 300,
   // Time required to recognize a station hold. Unreviewed; chosen 2026-12.
   stationHoldMs: 520,

@@ -464,3 +464,49 @@ body:has(#station-map[open]) {
     transition: none;
   }
 }
+
+/* Preserve: Disable the iOS tap highlight and make sure that controls have
+   their own :active state that is darkened. */
+:root {
+  -webkit-tap-highlight-color: transparent;
+}
+.shell {
+  opacity: 0;
+}
+.ready .shell {
+  opacity: 1;
+  animation: board-in var(--page-fade-duration) ease-out;
+}
+@keyframes board-in {
+  from {
+    opacity: 0;
+  }
+}
+button {
+  transition:
+    background-color 100ms ease-out,
+    opacity var(--interaction-feedback-duration) ease-out;
+}
+button:active {
+  background-color: rgb(0 27 47 / 16%);
+}
+.map-station:active {
+  background: transparent;
+}
+.map-station:active .map-station-name {
+  color: #081723;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ready .shell {
+    animation: none;
+  }
+  button {
+    transition: none;
+  }
+}
+
+html[data-fits-screen],
+html[data-fits-screen] body {
+  overscroll-behavior-y: none;
+  overflow-y: hidden;
+}
