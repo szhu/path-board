@@ -1,9 +1,14 @@
 import { constants } from "./constants.js";
-import { adjacentStations, stationGroups, stationNames } from "./stations.js";
+import { setupStationMap } from "./station-map.js";
+import { adjacentStations, stationNames } from "./stations.js";
 
-const primary = document.querySelector("#primary");
-const adjacent = document.querySelector("#adjacent");
-const clear = document.querySelector("#clear-adjacent");
+document.documentElement.style.setProperty(
+  "--interaction-feedback-duration",
+  constants.interactionFeedbackMs + "ms",
+);
+
+const mapTrigger = document.querySelector("#primary");
+const primaryName = document.querySelector("#primary-name");
 const template = document.querySelector("#station-board");
 const refresh = document.querySelector(".refresh");
 const clock = document.querySelector("#clock");
@@ -21,6 +26,8 @@ let failed = false;
 let loading = false;
 let reloading = false;
 let timeOffset = 0;
+let primary;
+let secondary = "";
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -45,31 +52,52 @@ function setupBoard(slot) {
 
 const primaryBoard = setupBoard("primary-board");
 const adjacentBoard = setupBoard("adjacent-board");
+const stationMap = setupStationMap({
+  onDrop(origin, destination) {
+    setSelection(origin, destination, true);
+  },
+  onNeighbor(code) {
+    setSelection(primary, secondary === code ? "" : code, true);
+  },
+  onStation(code) {
+    setSelection(code, "", true);
+  },
+});
+mapTrigger.addEventListener("click", stationMap.open);
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    document.documentElement.toggleAttribute(
+      "data-touch",
+      event.pointerType === "touch",
+    );
+  },
+  { capture: true },
+);
+document.addEventListener(
+  "keydown",
+  () => {
+    document.documentElement.removeAttribute("data-touch");
+  },
+  { capture: true },
+);
 
 function setSelection(code, nearby = "", save = false) {
-  const neighbors = adjacentStations(code);
-  primary.value = code;
-  adjacent.replaceChildren(
-    new Option("None", ""),
-    ...neighbors.map((id) => new Option(stationNames[id], id)),
-  );
-  adjacent.value = neighbors.includes(nearby) ? nearby : "";
-  syncAdjacent(save);
-}
-
-function syncAdjacent(save) {
-  const nearby = adjacent.value;
-  clear.hidden = !nearby;
-  adjacentBoard.mount.hidden = !nearby;
+  primary = code;
+  secondary = adjacentStations(code).includes(nearby) ? nearby : "";
+  primaryName.textContent = stationNames[code];
+  primaryBoard.mount.hidden = false;
+  adjacentBoard.mount.hidden = !secondary;
+  stationMap.update(primary, secondary);
   if (save) {
     const url = new URL(window.location.href);
-    url.searchParams.set("station", primary.value);
-    if (nearby) url.searchParams.set("adjacent", nearby);
+    url.searchParams.set("station", primary);
+    if (secondary) url.searchParams.set("adjacent", secondary);
     else url.searchParams.delete("adjacent");
     window.history.replaceState(null, "", url);
     try {
-      localStorage.setItem("path-station-view", primary.value);
-      if (nearby) localStorage.setItem("path-adjacent-station", nearby);
+      localStorage.setItem("path-station-view", primary);
+      if (secondary) localStorage.setItem("path-adjacent-station", secondary);
       else localStorage.removeItem("path-adjacent-station");
     } catch {
       // The URL still records the current selection.
@@ -91,12 +119,10 @@ function restoreSelection() {
     savedStation = localStorage.getItem("path-station-view");
     savedAdjacent = localStorage.getItem("path-adjacent-station");
   } catch {
-    // Newport is the default when storage is unavailable.
+    // Start at the station picker when storage is unavailable.
   }
-  setSelection(
-    Object.hasOwn(stationNames, savedStation) ? savedStation : "NEW",
-    savedAdjacent,
-  );
+  if (Object.hasOwn(stationNames, savedStation))
+    setSelection(savedStation, savedAdjacent);
 }
 
 function trainRow(train, minutes) {
@@ -157,9 +183,9 @@ function renderBoard(board, code, now) {
 function render() {
   if (reloading) return;
   const now = Date.now() + timeOffset;
-  const primaryDelayed = renderBoard(primaryBoard, primary.value, now);
+  const primaryDelayed = primary && renderBoard(primaryBoard, primary, now);
   const adjacentDelayed =
-    adjacent.value && renderBoard(adjacentBoard, adjacent.value, now);
+    secondary && renderBoard(adjacentBoard, secondary, now);
   // Preserve: Omit the time when we couldn’t refresh so that the layout
   // definitely accommodates it.
   clock.hidden = failed;
@@ -200,19 +226,6 @@ async function loadDepartures() {
   }
 }
 
-for (const [group, stations] of stationGroups) {
-  const options = document.createElement("optgroup");
-  options.label = group;
-  options.append(...stations.map(([code, name]) => new Option(name, code)));
-  primary.append(options);
-}
-primary.addEventListener("change", () => setSelection(primary.value, "", true));
-adjacent.addEventListener("change", () => syncAdjacent(true));
-clear.addEventListener("click", () => {
-  adjacent.value = "";
-  syncAdjacent(true);
-  adjacent.focus();
-});
 function bindRefresh() {
   let press;
   let suppressClick = false;
@@ -281,7 +294,6 @@ async function reloadPage() {
 }
 
 bindRefresh();
-
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     render();

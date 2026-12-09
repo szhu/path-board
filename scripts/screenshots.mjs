@@ -53,6 +53,9 @@ try {
   await mkdir("docs", { recursive: true });
   const options = { animations: "disabled", quality: 95, type: "jpeg" };
   await page.screenshot({ ...options, path: "docs/departure-board.jpg" });
+  await page.locator("#primary").click();
+  await page.locator("#station-map[open]").waitFor();
+  await page.screenshot({ ...options, path: "docs/station-picker.jpg" });
 } finally {
   Date.now = now;
   globalThis.fetch = fetch;

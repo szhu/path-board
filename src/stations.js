@@ -1,34 +1,29 @@
-export const stationGroups = [
-  [
-    "New Jersey",
-    [
-      ["NWK", "Newark"],
-      ["HAR", "Harrison"],
-      ["JSQ", "Journal Square"],
-      ["GRV", "Grove Street"],
-      ["EXP", "Exchange Place"],
-      ["NEW", "Newport"],
-      ["HOB", "Hoboken"],
-    ],
-  ],
-  [
-    "New York",
-    [
-      ["WTC", "World Trade Center"],
-      ["CHR", "Christopher Street"],
-      ["09S", "9th Street"],
-      ["14S", "14th Street"],
-      ["23S", "23rd Street"],
-      ["33S", "33rd Street"],
-    ],
-  ],
-];
+export const stationGroups = {
+  "New Jersey": {
+    EXP: "Exchange Place",
+    GRV: "Grove Street",
+    HAR: "Harrison",
+    HOB: "Hoboken",
+    JSQ: "Journal Square",
+    NEW: "Newport",
+    NWK: "Newark",
+  },
+  "New York": {
+    "09S": "9th Street",
+    "14S": "14th Street",
+    "23S": "23rd Street",
+    "33S": "33rd Street",
+    "CHR": "Christopher Street",
+    "WTC": "World Trade Center",
+  },
+};
 
-export const stationNames = Object.fromEntries(
-  stationGroups.flatMap(([, stations]) => stations),
-);
+export const stationNames = {
+  ...stationGroups["New Jersey"],
+  ...stationGroups["New York"],
+};
 
-const routes = [
+export const routes = [
   ["NWK", "HAR", "JSQ", "GRV", "EXP", "WTC"],
   ["HOB", "NEW", "EXP", "WTC"],
   ["JSQ", "GRV", "NEW", "CHR", "09S", "14S", "23S", "33S"],

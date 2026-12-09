@@ -2,7 +2,9 @@
 
 An unofficial, mobile-first departure board for PATH trains.
 
-<img width="300" alt="Departures at Hoboken and Newport" src="docs/departure-board.jpg">
+| Departure board | Station picker |
+| --- | --- |
+| <img width="300" alt="Departures at Hoboken and Newport" src="docs/departure-board.jpg"> | <img width="300" alt="PATH system map and station selection" src="docs/station-picker.jpg"> |
 
 <details>
 <summary>Development</summary>
@@ -22,7 +24,7 @@ npm run build
 
 The build produces a self-contained Worker in `dist/server/index.js`.
 
-Regenerate the README screenshot and run the browser spot checks:
+Regenerate both README screenshots and run the browser spot checks:
 
 ```sh
 npx playwright-core install chromium
