@@ -32,7 +32,7 @@ npm run screenshots
 npm run test:browser
 ```
 
-The script uses the built app, a 390 × 844 viewport, and the saved PATH departures from December 14, 2026 in `scripts/screenshot-data.json`. Set `CHROMIUM_PATH` to use an existing Chromium executable.
+The script uses the built app, a 390 × 844 viewport, and the saved PATH departures and alerts from December 14, 2026 in `scripts/screenshot-data.json`. Set `CHROMIUM_PATH` to use an existing Chromium executable.
 
 </details>
 

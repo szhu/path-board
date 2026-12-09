@@ -51,6 +51,7 @@ async function openBoard(
         },
       });
     }
+    if (url.pathname === "/api/alerts") return route.fulfill({ json: [] });
     const response = await worker.fetch(new Request(url));
     return route.fulfill({
       body: Buffer.from(await response.arrayBuffer()),

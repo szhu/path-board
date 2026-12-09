@@ -20,6 +20,8 @@ globalThis.fetch = async (input) => {
   const headers = { Date: date.toUTCString() };
   if (url.pathname.endsWith("/ridepath.json"))
     return Response.json(snapshot.departures, { headers });
+  if (url.pathname.endsWith("/alerts"))
+    return Response.json(snapshot.alerts, { headers });
   return new Response(null, { headers, status: 503 });
 };
 
