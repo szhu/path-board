@@ -99,3 +99,26 @@ test("the retrieval clock changes only after a successful refresh", async (t) =>
   );
   assert.equal(await page.locator(".train").count(), 1);
 });
+
+test("dragging across adjacent stations commits the selection and closes the map", async (t) => {
+  const { page } = await openBoard(t);
+  await page.locator("#primary").click();
+  await page.locator("#station-map[open]").waitFor();
+  async function center(code) {
+    const box = await page
+      .locator('[data-station="' + code + '"] .map-node')
+      .boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  }
+  await page.mouse.move(...(await center("HOB")));
+  await page.mouse.down();
+  await page.mouse.move(...(await center("NEW")), { steps: 10 });
+  await page.mouse.up();
+  await page.locator("#station-map[open]").waitFor({ state: "hidden" });
+  await page.waitForFunction(
+    () =>
+      new URL(globalThis.location.href).searchParams.get("station") === "HOB",
+  );
+  const params = new URL(page.url()).searchParams;
+  assert.equal(params.get("adjacent"), "NEW");
+});

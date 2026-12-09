@@ -44,28 +44,20 @@
       </header>
 
       <div class="picker">
-        <label for="primary">Station</label>
-        <div class="select-wrap"><select id="primary"></select></div>
-      </div>
-      <div id="primary-board"></div>
-
-      <div class="picker adjacent-picker">
-        <label for="adjacent">Adjacent station</label>
-        <div class="select-wrap">
-          <select id="adjacent">
-            <option value="">None</option>
-          </select>
-        </div>
+        <span id="station-label" class="picker-label">Station</span>
         <button
           type="button"
-          id="clear-adjacent"
-          class="clear"
-          aria-label="Clear adjacent station"
-          hidden
+          id="primary"
+          class="map-trigger"
+          aria-haspopup="dialog"
+          aria-controls="station-map"
+          aria-labelledby="station-label primary-name"
         >
-          Clear
+          <span id="primary-name">Choose a station</span>
         </button>
       </div>
+      <div id="primary-board" hidden></div>
+
       <div id="adjacent-board" hidden></div>
 
       <footer class="ticker">
@@ -80,6 +72,33 @@
       </footer>
       <noscript>Turn on JavaScript to view live departures.</noscript>
     </main>
+
+    <dialog id="station-map" aria-labelledby="station-map-title">
+      <header class="map-heading">
+        <h2 id="station-map-title">
+          <span>Choose a station</span><span></span><span></span>
+        </h2>
+        <form method="dialog">
+          <button
+            type="submit"
+            class="map-close"
+            aria-label="Close station map"
+          >
+            ×
+          </button>
+        </form>
+      </header>
+      <div class="map-regions" aria-hidden="true">
+        <span>New Jersey</span><span>New York</span>
+      </div>
+      <div id="map-diagram" class="map-diagram">
+        <canvas aria-hidden="true"></canvas>
+        <p id="map-drag-hint" class="map-drag-hint" aria-hidden="true">
+          Drag to a neighboring station to show both stations.
+        </p>
+      </div>
+      <p id="map-status" class="sr-only" role="status"></p>
+    </dialog>
 
     <template id="station-board">
       <section class="unit">

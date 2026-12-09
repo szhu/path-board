@@ -1,0 +1,15 @@
+export const layout = [
+  ["33S", 0, "east"],
+  ["23S", 1, "east"],
+  ["HOB", 2, "coast"],
+  ["14S", 2, "east"],
+  ["NEW", 3, "coast"],
+  ["09S", 3, "east"],
+  ["GRV", 4, "west"],
+  ["CHR", 4, "east"],
+  ["JSQ", 5, "west"],
+  ["EXP", 5, "middle"],
+  ["WTC", 5, "east"],
+  ["HAR", 6, "west"],
+  ["NWK", 7, "west"],
+];

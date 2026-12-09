@@ -8,8 +8,13 @@ export const constants = {
   // Pointer movement that changes a press into a drag. Unreviewed; chosen
   // 2026-12.
   dragThresholdPx: 9,
+  // Duration of feedback transitions directly following user input. Reviewed
+  // 2026-12.
+  interactionFeedbackMs: 150,
   // Time required to recognize a refresh-button long press. Reviewed 2026-12.
   longPressMs: 500,
   // Duration of the page fade before a full reload. Reviewed 2026-12.
   pageFadeMs: 300,
+  // Time required to recognize a station hold. Unreviewed; chosen 2026-12.
+  stationHoldMs: 520,
 };
