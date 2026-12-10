@@ -2,6 +2,21 @@
   color-scheme: light;
   --bg: #d9eff9;
   --ink: #142938;
+  --map-shade-strength: 46%;
+  /* Lead time for the iOS status bar tint. Reviewed 2026-12. */
+
+  /* Preserve: Make the status bar finish 75ms earlier than the backdrop. */
+  --status-bar-lead: 75ms;
+  --map-shade: color-mix(
+    in srgb,
+    transparent,
+    var(--ink) var(--map-shade-strength)
+  );
+  --map-status-color: color-mix(
+    in srgb,
+    var(--bg),
+    var(--ink) var(--map-shade-strength)
+  );
   --blue: #14517e;
   --navy: #153e5d;
   --line: #a2c5d8;
@@ -31,17 +46,55 @@
 body {
   margin: 0;
 }
-/* WebKit samples this fixed box for the status bar. Its empty content box paints nothing. */
 .status-bar-color {
+  display: none;
+}
+/* Invisible full-width sampling surface for the iOS status bar. */
+:root[data-ios-standalone] .status-bar-color {
+  display: block;
   position: fixed;
   inset: 0 0 auto;
-  z-index: 1;
-  box-sizing: content-box;
-  padding-top: 11px;
-  height: 0;
+  z-index: 3;
+  block-size: 13px;
   background-color: var(--bg);
-  background-clip: content-box;
+  background-clip: text;
   pointer-events: none;
+  transition: background-color
+    calc(var(--page-fade-duration) - var(--status-bar-lead)) ease-out;
+}
+:root[data-ios-standalone] .status-bar-color[data-resample] {
+  block-size: 14px;
+}
+/* The page tint sits below the sampling surface so each gets the shade once. */
+:root[data-ios-standalone] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  background-image: linear-gradient(var(--map-shade), var(--map-shade));
+  opacity: 0;
+  transition: opacity var(--page-fade-duration) ease-out;
+  pointer-events: none;
+}
+/* Preserve: Have the status bar match color when the station chooser
+is open. */
+:root[data-ios-standalone]:is([data-map-opening], :has(#station-map[open]))
+  .status-bar-color {
+  background-color: var(--map-status-color);
+}
+:root[data-ios-standalone]:is([data-map-opening], :has(#station-map[open]))
+  body::before {
+  opacity: 1;
+}
+:root[data-ios-standalone] #station-map[open]::backdrop {
+  background: transparent;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ios-standalone] .status-bar-color,
+  :root[data-ios-standalone] body::before {
+    transition: none;
+  }
 }
 button,
 a {
@@ -453,7 +506,17 @@ button.destination:active {
   color: var(--ink);
 }
 #station-map::backdrop {
-  background: #14293875;
+  background: var(--map-shade);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #station-map::backdrop {
+    transition: background-color var(--page-fade-duration) ease-out;
+  }
+  @starting-style {
+    #station-map[open]::backdrop {
+      background: transparent;
+    }
+  }
 }
 body:has(#station-map[open]) {
   overflow: hidden;

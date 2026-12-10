@@ -222,7 +222,7 @@ const stationMap = setupStationMap({
     animateBoardChange(() => setSelection(code, "", true));
   },
 });
-mapTrigger.addEventListener("click", stationMap.open);
+mapTrigger.addEventListener("click", openStationMap);
 document.addEventListener(
   "pointerdown",
   (event) => {
@@ -819,9 +819,58 @@ async function reloadPage() {
   window.location.reload();
 }
 
+// Change the sampling box size on the next foreground frame without moving the
+// board.
+const statusBarSurface = document.querySelector(".status-bar-color");
+const iosStandalone =
+  navigator.standalone === true ||
+  (matchMedia("(display-mode: standalone)").matches &&
+    CSS.supports("-webkit-touch-callout", "none"));
+document.documentElement.toggleAttribute("data-ios-standalone", iosStandalone);
+
+matchMedia("(prefers-color-scheme: dark)").addEventListener(
+  "change",
+  resampleStatusBar,
+);
+
+async function openStationMap() {
+  if (!iosStandalone || reducedMotion.matches) {
+    stationMap.open();
+    return;
+  }
+
+  const root = document.documentElement;
+  if (root.hasAttribute("data-map-opening")) return;
+  root.setAttribute("data-map-opening", "");
+  try {
+    // Flush the style change so the tint transition exists before opening the
+    // dialog.
+    getComputedStyle(statusBarSurface).backgroundColor;
+    await Promise.allSettled(
+      statusBarSurface.getAnimations().map((animation) => animation.finished),
+    );
+    if (!document.hidden) stationMap.open();
+  } finally {
+    root.removeAttribute("data-map-opening");
+  }
+}
+let statusBarFrame;
+// Preserve: The status bar fade is mostly an iOS quirk, but do something on
+// window refocus that attempts to clear it.
+function resampleStatusBar() {
+  if (document.hidden || !iosStandalone) return;
+  cancelAnimationFrame(statusBarFrame);
+  statusBarFrame = requestAnimationFrame(() => {
+    statusBarSurface.toggleAttribute("data-resample");
+  });
+}
+
+window.addEventListener("focus", resampleStatusBar);
+window.addEventListener("pageshow", resampleStatusBar);
 bindRefresh();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
+    resampleStatusBar();
     render();
     loadDepartures();
     loadAlerts();
