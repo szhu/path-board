@@ -1,7 +1,12 @@
 import { constants } from "./constants.js";
 import { bindPageScroll } from "./page-scroll.js";
 import { setupStationMap } from "./station-map.js";
-import { adjacentStations, routes, stationNames } from "./stations.js";
+import {
+  adjacentStations,
+  departureDirection,
+  routes,
+  stationNames,
+} from "./stations.js";
 import { matchTrainRows } from "./train-rows.js";
 
 document.documentElement.style.setProperty(
@@ -20,6 +25,14 @@ document.documentElement.style.setProperty(
 const mapTrigger = document.querySelector("#primary");
 const primaryName = document.querySelector("#primary-name");
 const template = document.querySelector("#station-board");
+const filterBar = document.querySelector("#destination-filter");
+const filterLabel = document.querySelector("#destination-filter-label");
+const switchDestinationMode = document.querySelector(
+  "#switch-destination-mode",
+);
+const clearDestination = document.querySelector("#clear-destination");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const directionIcon = document.querySelector("#route-direction-icon");
 const cautionIcon = document.querySelector("#route-caution-icon");
 const refresh = document.querySelector(".refresh");
 const clock = document.querySelector("#clock");
@@ -36,7 +49,6 @@ const clockFormat = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 const freshnessLimit = 4 * 60_000;
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let data;
 let lineByColor = new Map();
 let alertLines = new Set();
@@ -74,6 +86,104 @@ let reloading = false;
 let timeOffset = 0;
 let primary;
 let secondary = "";
+const directionNames = {
+  down: "Southbound",
+  left: "Westbound",
+  right: "Eastbound",
+  up: "Northbound",
+};
+let destinationFilter = "";
+let filterHeading = "";
+let filterMode = "terminal";
+
+function filtersByDirection() {
+  return filterMode === "direction" && Boolean(filterHeading);
+}
+
+// Preserve: Tap a terminal stop to filter for it across all shown boards.
+function matchesFilter(target, direction) {
+  return filtersByDirection()
+    ? direction === filterHeading
+    : target === destinationFilter;
+}
+
+function animateBoardChange(update) {
+  if (document.startViewTransition && !reducedMotion.matches)
+    document.startViewTransition(update);
+  else update();
+}
+
+function setDestinationFilter(code, direction = "", save = false) {
+  destinationFilter = Object.hasOwn(stationNames, code) ? code : "";
+  filterHeading =
+    destinationFilter && Object.hasOwn(directionNames, direction)
+      ? direction
+      : "";
+  const byDirection = filtersByDirection();
+  filterBar.hidden = !destinationFilter;
+  filterLabel.textContent = destinationFilter
+    ? (byDirection
+        ? directionNames[filterHeading]
+        : stationNames[destinationFilter]) + " only"
+    : "";
+  switchDestinationMode.hidden = !filterHeading;
+  switchDestinationMode.setAttribute(
+    "aria-label",
+    byDirection ? "Filter by terminal" : "Filter by direction",
+  );
+  if (save) {
+    const url = new URL(window.location.href);
+    if (destinationFilter)
+      url.searchParams.set("destination", destinationFilter);
+    else url.searchParams.delete("destination");
+    if (filterHeading) url.searchParams.set("heading", filterHeading);
+    else url.searchParams.delete("heading");
+    if (byDirection) url.searchParams.set("filter", "direction");
+    else url.searchParams.delete("filter");
+    window.history.replaceState(null, "", url);
+    try {
+      // Preserve: What I want to persist when the filter is cleared is whether
+      // we filter by direction or by terminal stop, not which direction or
+      // which terminal stop.
+      localStorage.setItem("path-filter-mode", filterMode);
+      if (destinationFilter)
+        localStorage.setItem("path-destination-filter", destinationFilter);
+      else localStorage.removeItem("path-destination-filter");
+      if (filterHeading)
+        localStorage.setItem("path-filter-heading", filterHeading);
+      else localStorage.removeItem("path-filter-heading");
+    } catch {
+      // The URL still records the filter.
+    }
+  }
+}
+
+function changeDestination(code, direction, fromKeyboard) {
+  const previous = destinationFilter;
+  animateBoardChange(() => {
+    setDestinationFilter(code, direction, true);
+    render();
+    if (fromKeyboard) {
+      const focus = destinationFilter
+        ? clearDestination
+        : (document.querySelector(
+            '.destination[data-target="' + CSS.escape(previous) + '"]',
+          ) ?? mapTrigger);
+      focus.focus({ preventScroll: true });
+    }
+  });
+}
+
+clearDestination.addEventListener("click", (event) =>
+  changeDestination("", "", !event.detail),
+);
+switchDestinationMode.addEventListener("click", () =>
+  animateBoardChange(() => {
+    filterMode = filtersByDirection() ? "terminal" : "direction";
+    setDestinationFilter(destinationFilter, filterHeading, true);
+    render();
+  }),
+);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -101,13 +211,15 @@ const primaryBoard = setupBoard("primary-board");
 const adjacentBoard = setupBoard("adjacent-board");
 const stationMap = setupStationMap({
   onDrop(origin, destination) {
-    setSelection(origin, destination, true);
+    animateBoardChange(() => setSelection(origin, destination, true));
   },
   onNeighbor(code) {
-    setSelection(primary, secondary === code ? "" : code, true);
+    animateBoardChange(() =>
+      setSelection(primary, secondary === code ? "" : code, true),
+    );
   },
   onStation(code) {
-    setSelection(code, "", true);
+    animateBoardChange(() => setSelection(code, "", true));
   },
 });
 mapTrigger.addEventListener("click", stationMap.open);
@@ -130,9 +242,20 @@ document.addEventListener(
 );
 
 function setSelection(code, nearby = "", save = false) {
+  const nextSecondary = adjacentStations(code).includes(nearby) ? nearby : "";
+  const sameStations =
+    (primary === code && secondary === nextSecondary) ||
+    (primary === nextSecondary && secondary === code);
+  // Preserve: The terminal stop filter should clear when selecting a new set of
+  // stations!
+  const clearFilter = save && !sameStations;
+  if (clearFilter) setDestinationFilter("");
+
   primary = code;
-  secondary = adjacentStations(code).includes(nearby) ? nearby : "";
-  primaryName.textContent = stationNames[code];
+  secondary = nextSecondary;
+  primaryName.textContent = secondary
+    ? stationNames[primary] + " + " + stationNames[secondary]
+    : stationNames[primary];
   primaryBoard.mount.hidden = false;
   adjacentBoard.mount.hidden = !secondary;
   stationMap.update(primary, secondary);
@@ -141,11 +264,19 @@ function setSelection(code, nearby = "", save = false) {
     url.searchParams.set("station", primary);
     if (secondary) url.searchParams.set("adjacent", secondary);
     else url.searchParams.delete("adjacent");
+    if (clearFilter) {
+      for (const key of ["destination", "heading", "filter"])
+        url.searchParams.delete(key);
+    }
     window.history.replaceState(null, "", url);
     try {
       localStorage.setItem("path-station-view", primary);
       if (secondary) localStorage.setItem("path-adjacent-station", secondary);
       else localStorage.removeItem("path-adjacent-station");
+      if (clearFilter) {
+        localStorage.removeItem("path-destination-filter");
+        localStorage.removeItem("path-filter-heading");
+      }
     } catch {
       // The URL still records the current selection.
     }
@@ -156,29 +287,77 @@ function setSelection(code, nearby = "", save = false) {
 function restoreSelection() {
   const params = new URLSearchParams(window.location.search);
   const linked = params.get("station");
-  if (Object.hasOwn(stationNames, linked)) {
-    setSelection(linked, params.get("adjacent"));
-    return;
-  }
   let savedStation;
   let savedAdjacent;
+  let savedDestination;
+  let savedHeading;
   try {
     savedStation = localStorage.getItem("path-station-view");
     savedAdjacent = localStorage.getItem("path-adjacent-station");
+    savedDestination = localStorage.getItem("path-destination-filter");
+    savedHeading = localStorage.getItem("path-filter-heading");
+    if (localStorage.getItem("path-filter-mode") === "direction")
+      filterMode = "direction";
   } catch {
-    // Start at the station picker when storage is unavailable.
+    // Start from the URL when storage is unavailable.
   }
-  if (Object.hasOwn(stationNames, savedStation))
-    setSelection(savedStation, savedAdjacent);
+  const linkedStation = Object.hasOwn(stationNames, linked);
+  const linkedFilter = params.has("destination");
+  const station = linkedStation ? linked : savedStation;
+  const nearby = linkedStation ? params.get("adjacent") : savedAdjacent;
+  const target =
+    linkedStation || linkedFilter
+      ? params.get("destination")
+      : savedDestination;
+  const heading =
+    linkedStation || linkedFilter ? params.get("heading") : savedHeading;
+  if (linkedFilter)
+    filterMode =
+      params.get("filter") === "direction" ? "direction" : "terminal";
+  setDestinationFilter(
+    target,
+    heading ||
+      departureDirection(station, target) ||
+      departureDirection(nearby, target),
+  );
+  if (Object.hasOwn(stationNames, station)) setSelection(station, nearby);
 }
 
-function trainRow({ train, minutes, departed, caution, rowKey }) {
+function trainRow({ train, minutes, departed, caution, direction, rowKey }) {
   const row = element("li", "train");
   row.dataset.rowKey = rowKey;
   const route = element("span", "route");
   route.setAttribute("aria-hidden", "true");
+  if (direction) {
+    route.dataset.direction = direction;
+    route.append(directionIcon.content.cloneNode(true));
+  }
   if (train.color) route.style.setProperty("--route", train.color);
-  const name = element("span", "destination", train.name);
+  const filterable = Object.hasOwn(stationNames, train.target);
+  const name = element(
+    filterable ? "button" : "span",
+    "destination",
+    train.name,
+  );
+  if (filterable) {
+    name.type = "button";
+    name.dataset.target = train.target;
+    name.setAttribute(
+      "aria-pressed",
+      String(
+        Boolean(destinationFilter) && matchesFilter(train.target, direction),
+      ),
+    );
+    name.addEventListener("click", (event) =>
+      changeDestination(
+        destinationFilter && matchesFilter(train.target, direction)
+          ? ""
+          : train.target,
+        direction,
+        !event.detail,
+      ),
+    );
+  }
   const eta = element("span", "eta");
   if (departed) {
     eta.textContent = "Departed";
@@ -257,6 +436,11 @@ function renderBoard(board, code, now, animateRows) {
               // Preserve: Keep rows getting aged out but show that they are
               // getting aged out by saying Left or Departed.
               departed: train.expiresAt < now,
+              direction: departureDirection(
+                code,
+                train.target,
+                lines.find((item) => item.code === line)?.stops,
+              ),
               minutes: Math.max(
                 0,
                 Math.round((train.arrivesAt - now) / 60_000),
@@ -265,14 +449,33 @@ function renderBoard(board, code, now, animateRows) {
               train,
             };
           })
+          .filter(
+            (row) =>
+              !destinationFilter ||
+              matchesFilter(row.train.target, row.direction),
+          )
           .slice(0, 4);
   let notice = "";
   if (!data && !failed) notice = "Connecting to PATH…";
   else if (delayed) notice = "Predictions are out of date.";
   else if (!station || (failed && !trains.length))
     notice = "Live predictions unavailable.";
-  else if (!trains.length) notice = "No upcoming trains in the feed.";
-  const signature = JSON.stringify([code, trains, notice]);
+  else if (!trains.length)
+    notice = destinationFilter
+      ? filtersByDirection()
+        ? "No upcoming " +
+          directionNames[filterHeading].toLowerCase() +
+          " trains."
+        : "No upcoming trains to " + stationNames[destinationFilter] + "."
+      : "No upcoming trains in the feed.";
+  const signature = JSON.stringify([
+    code,
+    destinationFilter,
+    filterMode,
+    filterHeading,
+    trains,
+    notice,
+  ]);
   if (board.signature !== signature) {
     const animate = animateRows && board.station === code;
     const oldHeight = animate ? board.unit.getBoundingClientRect().height : 0;
@@ -288,8 +491,15 @@ function renderBoard(board, code, now, animateRows) {
     board.station = code;
     board.title.textContent = stationNames[code];
     board.list.setAttribute("aria-label", stationNames[code] + " departures");
+    const focused = document.activeElement?.closest(".train");
+    const focusedName =
+      focused && board.list.contains(focused) ? focused.dataset.rowKey : "";
     const rows = trains.map(trainRow);
     board.list.replaceChildren(...rows);
+    rows
+      .find((row) => row.dataset.rowKey === focusedName)
+      ?.querySelector(".destination[data-target]")
+      ?.focus({ preventScroll: true });
     board.list.hidden = !trains.length;
     board.empty.hidden = !notice;
     board.empty.textContent = notice;

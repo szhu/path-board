@@ -202,11 +202,147 @@ h2 {
   background: var(--route, #718b98);
   box-shadow: inset 0 0 0 1px #122f4328;
 }
+.route-direction-icon {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  color: var(--ink);
+  opacity: 0.37;
+  transform: rotate(var(--direction-angle, 0deg));
+}
+.route[data-direction="left"] {
+  --direction-angle: 180deg;
+}
+.route[data-direction="up"] {
+  --direction-angle: -90deg;
+}
+.route[data-direction="down"] {
+  --direction-angle: 90deg;
+}
 .destination {
   font-size: clamp(0.88rem, 4.25vw, 1.18rem);
   line-height: 1.12;
   letter-spacing: -0.022em;
 }
+button.destination {
+  justify-self: stretch;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  text-align: start;
+}
+button.destination:active {
+  background: rgb(0 27 47 / 12%);
+}
+#destination-filter {
+  view-transition-name: destination-filter;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  padding-inline: 10px 3px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--control-bg);
+  color: var(--navy);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.destination-filter-choice {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+#switch-destination-mode {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+#switch-destination-mode:active,
+#clear-destination:active {
+  background: rgb(0 27 47 / 12%);
+}
+#clear-destination {
+  flex: none;
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+#primary-board {
+  view-transition-name: primary-board;
+}
+#adjacent-board {
+  view-transition-name: adjacent-board;
+}
+.ticker {
+  view-transition-name: board-footer;
+}
+#alerts-panel {
+  view-transition-name: board-alerts;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--board-animation-duration);
+  animation-timing-function: ease-in-out;
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-timing-function: ease-in-out;
+}
+::view-transition-image-pair(primary-board),
+::view-transition-image-pair(adjacent-board) {
+  overflow: clip;
+  border-radius: 6px;
+}
+::view-transition-old(primary-board),
+::view-transition-old(adjacent-board),
+::view-transition-new(primary-board),
+::view-transition-new(adjacent-board) {
+  block-size: 100%;
+  object-fit: none;
+  object-position: top left;
+  mix-blend-mode: normal;
+}
+::view-transition-old(primary-board),
+::view-transition-old(adjacent-board) {
+  animation: board-out calc(var(--board-animation-duration) / 3) ease-out both;
+}
+::view-transition-new(primary-board),
+::view-transition-new(adjacent-board) {
+  animation: board-in calc(var(--board-animation-duration) * 2 / 3) ease-in
+    calc(var(--board-animation-duration) / 3) both;
+}
+@keyframes board-out {
+  to {
+    opacity: 0;
+  }
+}
+::view-transition-old(destination-filter) {
+  animation: board-out calc(var(--board-animation-duration) / 3) ease-out both;
+}
+::view-transition-new(destination-filter) {
+  animation: board-in calc(var(--board-animation-duration) / 3) ease-in
+    calc(var(--board-animation-duration) * 2 / 3) both;
+}
+::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(root) {
+  animation: none;
+}
+
 .eta {
   justify-self: end;
   white-space: nowrap;
