@@ -6,9 +6,27 @@ const { default: worker } = await import("../dist/server/index.js");
 
 const initialTime = new Date("2026-12-01T15:00:00Z");
 
+function message(
+  headSign,
+  secondsToArrival,
+  lineColor = "D93A30",
+  lastUpdated = initialTime.toISOString(),
+  target = "WTC",
+) {
+  return { headSign, lastUpdated, lineColor, secondsToArrival, target };
+}
+
+function station(consideredStation, messages) {
+  return { consideredStation, destinations: [{ messages }] };
+}
+
 async function openBoard(
   t,
-  { query = "station=GRV", reducedMotion = "reduce" } = {},
+  {
+    query = "station=GRV",
+    reducedMotion = "reduce",
+    results = [station("GRV", [message("World Trade Center", 120)])],
+  } = {},
 ) {
   let time = initialTime;
   let failed = false;
@@ -32,23 +50,7 @@ async function openBoard(
       if (failed) return route.fulfill({ status: 503 });
       return route.fulfill({
         headers: { Date: time.toUTCString() },
-        json: {
-          checkedAt: +time,
-          stations: {
-            GRV: {
-              departures: [
-                {
-                  arrivesAt: +initialTime + 120_000,
-                  color: "#d93a30",
-                  expiresAt: +initialTime + 150_000,
-                  name: "World Trade Center",
-                  target: "WTC",
-                },
-              ],
-              updatedAt: +initialTime,
-            },
-          },
-        },
+        json: { results },
       });
     }
     if (url.pathname === "/api/alerts") return route.fulfill({ json: [] });
