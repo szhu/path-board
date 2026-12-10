@@ -11,20 +11,6 @@ const browser = await chromium.launch({
 });
 const { default: worker } = await import("../dist/server/index.js");
 
-// Run the revision's own feed adapter against the saved PATH responses.
-const now = Date.now;
-const fetch = globalThis.fetch;
-Date.now = () => date.valueOf();
-globalThis.fetch = async (input) => {
-  const url = new URL(input instanceof Request ? input.url : input);
-  const headers = { Date: date.toUTCString() };
-  if (url.pathname.endsWith("/ridepath.json"))
-    return Response.json(snapshot.departures, { headers });
-  if (url.pathname.endsWith("/alerts"))
-    return Response.json(snapshot.alerts, { headers });
-  return new Response(null, { headers, status: 503 });
-};
-
 try {
   const page = await browser.newPage({
     colorScheme: "light",
@@ -41,6 +27,14 @@ try {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
 
+    if (url.pathname === "/api/departures" || url.pathname === "/api/alerts")
+      return route.fulfill({
+        headers: { Date: date.toUTCString() },
+        json:
+          url.pathname === "/api/departures"
+            ? snapshot.departures
+            : snapshot.alerts,
+      });
     const response = await worker.fetch(new Request(url));
     return route.fulfill({
       body: Buffer.from(await response.arrayBuffer()),
@@ -64,7 +58,5 @@ try {
   await page.locator("#station-map[open]").waitFor();
   await page.screenshot({ ...options, path: "docs/station-picker.jpg" });
 } finally {
-  Date.now = now;
-  globalThis.fetch = fetch;
   await browser.close();
 }

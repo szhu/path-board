@@ -319,6 +319,66 @@ function render(animateRows = false) {
   ticker.dataset.state = label === "Live" ? "live" : "other";
 }
 
+function parseStation(station, now) {
+  if (!Array.isArray(station?.destinations)) return null;
+  const departures = [];
+  let updatedAt = 0;
+  for (const direction of station.destinations) {
+    for (const message of direction.messages ?? []) {
+      const { headSign, secondsToArrival, lastUpdated, lineColor, target } =
+        message;
+      const updated = Date.parse(lastUpdated);
+      if (!Number.isFinite(updated) || updated > now + 30_000) continue;
+      updatedAt = Math.max(updated, updatedAt);
+      const seconds = Number(secondsToArrival);
+      if (
+        updated < now - freshnessLimit ||
+        !headSign ||
+        secondsToArrival == null ||
+        secondsToArrival === "" ||
+        !Number.isFinite(seconds) ||
+        seconds < 0
+      )
+        continue;
+      departures.push({
+        arrivesAt: updated + seconds * 1000,
+        color: /^[0-9a-f]{6}$/i.test(lineColor) ? "#" + lineColor : null,
+        expiresAt: updated + Math.max(65, seconds + 25) * 1000,
+        name: headSign,
+        target,
+      });
+    }
+  }
+  departures.sort((a, b) => a.arrivesAt - b.arrivesAt);
+  return { departures, updatedAt };
+}
+
+function parseDepartures(feed, checkedAt) {
+  if (!Array.isArray(feed?.results)) throw new Error("Invalid PATH response");
+  const stations = Object.fromEntries(
+    Object.keys(stationNames).map((code) => [
+      code,
+      parseStation(
+        feed.results.find((station) => station.consideredStation === code),
+        checkedAt,
+      ),
+    ]),
+  );
+  if (!Object.values(stations).some(Boolean))
+    throw new Error("Stations missing from PATH response");
+  return { checkedAt, stations };
+}
+
+function parseAlerts(rows) {
+  if (!Array.isArray(rows)) throw new Error("Invalid alerts feed");
+  return rows.map((row) => {
+    const message = row?.SentMessage?.trim();
+    if (!message) throw new Error("Missing alert message");
+    const timestamp = Number(row.sentdate2?.match(/\d+/)?.[0]) || 0;
+    return { message, timestamp };
+  });
+}
+
 async function loadDepartures() {
   if (loading || reloading || document.hidden) return;
   loading = true;
@@ -331,7 +391,8 @@ async function loadDepartures() {
     if (!response.ok) throw new Error("Feed unavailable");
     const serverTime = Date.parse(response.headers.get("Date"));
     if (Number.isFinite(serverTime)) timeOffset = serverTime - Date.now();
-    const next = await response.json();
+    const feed = await response.json();
+    const next = parseDepartures(feed, Date.now() + timeOffset);
     if (next.checkedAt !== data?.checkedAt) {
       const recent = data && next.checkedAt - data.checkedAt <= 90_000;
       for (const [code, station] of Object.entries(next.stations)) {
@@ -414,7 +475,7 @@ async function loadAlerts() {
     if (!response.ok) throw new Error("Alerts unavailable");
     // Preserve: As for filtering, I just want to display what they display on
     // the website.
-    const { notices } = await response.json();
+    const notices = parseAlerts(await response.json());
     const signature = JSON.stringify(notices);
     if (signature !== alertSignature) {
       alertsList.replaceChildren(
