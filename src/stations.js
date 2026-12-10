@@ -30,6 +30,28 @@ export const routes = [
   ["HOB", "CHR", "09S", "14S", "23S", "33S"],
 ];
 
+export function departureDirection(station, target, route = null) {
+  if (station === target || !Object.hasOwn(stationNames, station)) return;
+  const directions = new Set();
+  for (const stops of route ? [route] : routes) {
+    const from = stops.indexOf(station);
+    const to = stops.indexOf(target);
+    if (from < 0 || to < 0 || from === to) continue;
+    const forward = to > from;
+    const next = stops[from + (forward ? 1 : -1)];
+    const inNewYork = Object.hasOwn(stationGroups["New York"], station);
+    const nextInNewYork = Object.hasOwn(stationGroups["New York"], next);
+
+    if (station === "NEW" && next === "GRV") directions.add("down");
+    else if (inNewYork !== nextInNewYork)
+      directions.add(nextInNewYork ? "right" : "left");
+    else if (inNewYork) directions.add(forward ? "up" : "down");
+    else if (stops[0] === "HOB") directions.add(forward ? "down" : "up");
+    else directions.add(forward ? "right" : "left");
+  }
+  if (directions.size === 1) return directions.values().next().value;
+}
+
 export function adjacentStations(code) {
   const adjacent = new Set();
   for (const route of routes) {
