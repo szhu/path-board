@@ -255,7 +255,7 @@ h2 {
 }
 .train {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 64px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(64px, max-content);
   align-items: center;
   gap: 8px;
   min-block-size: 35px;
@@ -443,6 +443,13 @@ button.destination:active {
   white-space: nowrap;
   font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
+}
+.scheduled-icon {
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 4px;
+  vertical-align: -1px;
+  color: var(--muted);
 }
 .eta-value {
   font-size: clamp(1.04rem, 5vw, 1.34rem);

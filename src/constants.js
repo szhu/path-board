@@ -32,6 +32,15 @@ export const constants = {
   // Duration of the page fade in and out and the station chooser backdrop.
   // Reviewed 2026-12.
   pageFadeMs: 300,
+  // How often to check whether the timetable needs to be refreshed. Reviewed
+  // 2026-12.
+  scheduleCheckMs: 60_000,
+  // Requested minimum number of rows when scheduled departures are available.
+  // Reviewed 2026-12.
+  scheduledRowMinimum: 4,
+  // How long to keep a successfully loaded timetable before refreshing it.
+  // Reviewed 2026-12.
+  scheduleRefreshMs: 60 * 60_000,
   // Time required to recognize a station hold. Unreviewed; chosen 2026-12.
   stationHoldMs: 520,
 };

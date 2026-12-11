@@ -1,0 +1,319 @@
+import { constants } from "./constants.js";
+import { lines, stationNames } from "./stations.js";
+import { compareDepartures } from "./train-rows.js";
+
+// Read only the timetable tables we use. GTFS is a standard ZIP archive.
+const tablesNeeded = new Set([
+  "stops",
+  "trips",
+  "stop_times",
+  "calendar",
+  "calendar_dates",
+  "routes",
+]);
+
+export async function unzipTimetable(buffer) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const decoder = new TextDecoder();
+  let end = buffer.byteLength - 22;
+  while (
+    end >= Math.max(0, buffer.byteLength - 65557) &&
+    view.getUint32(end, true) !== 0x06054b50
+  )
+    end--;
+  if (end < 0 || view.getUint32(end, true) !== 0x06054b50)
+    throw Error("Invalid timetable ZIP");
+  const count = view.getUint16(end + 10, true);
+  let pos = view.getUint32(end + 16, true);
+  const tables = {};
+  for (let i = 0; i < count; i++) {
+    if (view.getUint32(pos, true) !== 0x02014b50)
+      throw Error("Invalid ZIP directory");
+    const method = view.getUint16(pos + 10, true),
+      size = view.getUint32(pos + 20, true);
+    const nameLen = view.getUint16(pos + 28, true),
+      extraLen = view.getUint16(pos + 30, true),
+      commentLen = view.getUint16(pos + 32, true);
+    const offset = view.getUint32(pos + 42, true);
+    const name = decoder
+      .decode(bytes.subarray(pos + 46, pos + 46 + nameLen))
+      .split("/")
+      .at(-1)
+      .replace(/\.txt$/, "");
+    pos += 46 + nameLen + extraLen + commentLen;
+    if (!tablesNeeded.has(name)) continue;
+    if (view.getUint32(offset, true) !== 0x04034b50)
+      throw Error("Invalid ZIP entry");
+    const start =
+      offset +
+      30 +
+      view.getUint16(offset + 26, true) +
+      view.getUint16(offset + 28, true);
+    const compressed = bytes.slice(start, start + size);
+    const content =
+      method === 0
+        ? compressed
+        : method === 8
+          ? await new Response(
+              new Blob([compressed])
+                .stream()
+                .pipeThrough(new DecompressionStream("deflate-raw")),
+            ).arrayBuffer()
+          : null;
+    if (!content) throw Error("Unsupported ZIP compression");
+    tables[name] = parseCSV(decoder.decode(content));
+  }
+  return tables;
+}
+
+export function parseCSV(text) {
+  const rows = [];
+  let row = [],
+    field = "",
+    quoted = false;
+  text = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (ch !== "\r") field += ch;
+  }
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  const header = rows.shift();
+  return header
+    ? rows
+        .filter((r) => r.length === header.length)
+        .map((r) => Object.fromEntries(header.map((key, i) => [key, r[i]])))
+    : [];
+}
+
+function normalize(name) {
+  return (name ?? "")
+    .toLowerCase()
+    .replace(/\b(street|st\.?)(?=\s|$)/g, "st")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+const nameCodes = Object.entries(stationNames).map(([code, name]) => [
+  normalize(name),
+  code,
+]);
+function stationCode(name) {
+  const value = normalize(name);
+  return nameCodes.find(
+    ([label]) => value === label || value.startsWith(label + " "),
+  )?.[1];
+}
+function serviceTime(string) {
+  const [, hours, minutes, seconds] =
+    /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(string ?? "") ?? [];
+  return (+hours * 3600 + +minutes * 60 + +seconds) * 1000;
+}
+
+export function prepareTimetable(tables) {
+  if (
+    !tables.stops?.length ||
+    !tables.trips?.length ||
+    !tables.stop_times?.length ||
+    (!tables.calendar?.length && !tables.calendar_dates?.length)
+  )
+    throw Error("Incomplete PATH timetable");
+  const stops = new Map(tables.stops.map((stop) => [stop.stop_id, stop]));
+  const codeForStop = (id) => {
+    const stop = stops.get(id);
+    return (
+      stationCode(stops.get(stop?.parent_station)?.stop_name) ??
+      stationCode(stop?.stop_name)
+    );
+  };
+  const knownLines = new Map(lines.map((line) => [line.scheduleId, line]));
+  // Match GTFS route IDs, or their published short names if IDs change.
+  for (const route of tables.routes ?? []) {
+    const line = knownLines.get(route.route_short_name);
+    if (line) knownLines.set(route.route_id, line);
+  }
+  const trips = new Map(
+    tables.trips.map((trip) => [trip.trip_id, { ...trip, times: [] }]),
+  );
+  for (const time of tables.stop_times)
+    trips.get(time.trip_id)?.times.push(time);
+  const departures = new Map(
+    Object.keys(stationNames).map((code) => [code, []]),
+  );
+  for (const trip of trips.values()) {
+    const line = knownLines.get(trip.route_id);
+    if (!line) continue;
+    trip.times.sort(
+      (a, b) => Number(a.stop_sequence) - Number(b.stop_sequence),
+    );
+    const target = codeForStop(trip.times.at(-1)?.stop_id);
+    if (!target) continue;
+    for (const time of trip.times.slice(0, -1)) {
+      const code = codeForStop(time.stop_id),
+        offset = serviceTime(time.departure_time);
+      if (
+        !code ||
+        code === target ||
+        !Number.isFinite(offset) ||
+        time.pickup_type === "1"
+      )
+        continue;
+      const name =
+        stationNames[target] +
+        (line.via ? " via " + stationNames[line.via] : "");
+      departures.get(code).push({
+        color: line.color,
+        line: line.code,
+        name,
+        offset,
+        sequence: time.stop_sequence,
+        service: trip.service_id,
+        target,
+        trip: trip.trip_id,
+      });
+    }
+  }
+  if (![...departures.values()].some((rows) => rows.length))
+    throw Error("Unrecognized PATH timetable");
+  const calendars = new Map(
+    (tables.calendar ?? []).map((row) => [row.service_id, row]),
+  );
+  const exceptions = new Map(
+    (tables.calendar_dates ?? []).map((row) => [
+      row.service_id + "/" + row.date,
+      row.exception_type,
+    ]),
+  );
+  return { calendars, departures, exceptions };
+}
+
+const zone = "America/New_York";
+const dayFormat = new Intl.DateTimeFormat("en-CA", {
+  day: "2-digit",
+  month: "2-digit",
+  timeZone: zone,
+  year: "numeric",
+});
+const offsetFormat = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  timeZone: zone,
+  timeZoneName: "longOffset",
+});
+const weekdays = [
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+];
+function serviceDates(now) {
+  const parts = Object.fromEntries(
+    dayFormat.formatToParts(now).map((p) => [p.type, p.value]),
+  );
+  const today = Date.UTC(+parts.year, +parts.month - 1, +parts.day);
+  return [-1, 0, 1].map((delta) => {
+    const date = new Date(today + delta * 86400000);
+    const key = date.toISOString().slice(0, 10).replaceAll("-", "");
+    // 17:00 UTC is midday in New York in both standard and daylight time.
+    const offset = offsetFormat
+      .formatToParts(new Date(+date + 17 * 3600000))
+      .find((p) => p.type === "timeZoneName")?.value;
+    const [, sign, offsetHours, offsetMinutes] =
+      /GMT([+-])(\d\d):(\d\d)/.exec(offset ?? "") ?? [];
+    // GTFS time is measured from local noon minus twelve hours, including DST
+    // transitions.
+    const minutes = sign
+      ? (sign === "-" ? -1 : 1) * (+offsetHours * 60 + +offsetMinutes)
+      : 0;
+    return {
+      key,
+      start: +date - minutes * 60000,
+      weekday: weekdays[date.getUTCDay()],
+    };
+  });
+}
+function active(timetable, service, date) {
+  const exception = timetable.exceptions.get(service + "/" + date.key);
+  if (exception) return exception === "1";
+  const cal = timetable.calendars.get(service);
+  return (
+    !!cal &&
+    cal.start_date <= date.key &&
+    date.key <= cal.end_date &&
+    cal[date.weekday] === "1"
+  );
+}
+
+export function upcomingScheduled(timetable, station, now) {
+  if (!timetable) return [];
+  const rows = timetable.departures.get(station) ?? [];
+  const out = [];
+  for (const date of serviceDates(now))
+    for (const row of rows) {
+      const arrivesAt = date.start + row.offset;
+      if (
+        arrivesAt < now ||
+        arrivesAt > now + 24 * 3600000 ||
+        !active(timetable, row.service, date)
+      )
+        continue;
+      out.push({
+        arrivesAt,
+        color: row.color,
+        expiresAt: null,
+        line: row.line,
+        name: row.name,
+        rowKey: "scheduled:" + date.key + ":" + row.trip + ":" + row.sequence,
+        scheduled: true,
+        target: row.target,
+      });
+    }
+  return out.sort((a, b) => a.arrivesAt - b.arrivesAt);
+}
+
+// Preserve: Bring in scheduled departures when they differ meaningfully from
+// the live ones. Fill up until 4 per station.
+export function supplementDepartures(
+  live,
+  scheduled,
+  routeOf,
+  limit = constants.scheduledRowMinimum,
+) {
+  const count = Math.max(0, limit - live.length);
+  if (!count) return live;
+  const tolerance = 3 * 60000;
+  const extras = scheduled
+    .filter(
+      (candidate) =>
+        !live.some((train) => {
+          const route = routeOf(train);
+          return (
+            train.target === candidate.target &&
+            (!route || route === candidate.line) &&
+            (train.arrivesAt === null ||
+              Math.abs(train.arrivesAt - candidate.arrivesAt) <= tolerance)
+          );
+        }),
+    )
+    .slice(0, count);
+  return [...live, ...extras].sort(compareDepartures);
+}
