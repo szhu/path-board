@@ -21,6 +21,14 @@ export const constants = {
   interactionFeedbackMs: 150,
   // Time required to recognize a refresh-button long press. Reviewed 2026-12.
   longPressMs: 500,
+  // Distance from a station dot within which it is selected directly.
+  // Unreviewed; chosen 2026-12.
+  mapDotHitRadiusPx: 20,
+  // Extra hit area around a station label. Unreviewed; chosen 2026-12.
+  mapLabelHitPaddingPx: 8,
+  // Maximum distance from a route for snapping to it. Unreviewed; chosen
+  // 2026-12.
+  mapRouteSnapDistancePx: 19,
   // Duration of the page fade in and out and the station chooser backdrop.
   // Reviewed 2026-12.
   pageFadeMs: 300,

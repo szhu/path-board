@@ -43,7 +43,7 @@ try {
     });
   });
 
-  await page.goto(origin + "/?station=HOB&adjacent=NEW");
+  await page.goto(origin + "/?station=HOB&path=HOB%2CNEW");
   await page.locator(".train").first().waitFor();
   await page.waitForLoadState("networkidle");
   await mkdir("docs", { recursive: true });
