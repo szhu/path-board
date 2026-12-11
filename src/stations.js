@@ -28,19 +28,23 @@ export const stationNames = {
 export const lines = [
   {
     color: "#d93a30",
+    scheduleId: "RED",
     stops: ["NWK", "HAR", "JSQ", "GRV", "EXP", "WTC"],
   },
-  { color: "#63aa13", stops: ["HOB", "NEW", "EXP", "WTC"] },
+  { color: "#63aa13", scheduleId: "GRE", stops: ["HOB", "NEW", "EXP", "WTC"] },
   {
     color: "#ff9900",
+    scheduleId: "YEL",
     stops: ["JSQ", "GRV", "NEW", "CHR", "09S", "14S", "23S", "33S"],
   },
   {
     color: "#4d92fb",
+    scheduleId: "BLU",
     stops: ["HOB", "CHR", "09S", "14S", "23S", "33S"],
   },
   {
     color: "#4d92fb,#ff9900",
+    scheduleId: "ATW",
     stops: ["JSQ", "GRV", "NEW", "HOB", "CHR", "09S", "14S", "23S", "33S"],
     via: "HOB",
   },

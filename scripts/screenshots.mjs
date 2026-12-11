@@ -35,6 +35,7 @@ try {
             ? snapshot.departures
             : snapshot.alerts,
       });
+    if (url.pathname === "/api/schedule") return route.fulfill({ status: 503 });
     const response = await worker.fetch(new Request(url));
     return route.fulfill({
       body: Buffer.from(await response.arrayBuffer()),

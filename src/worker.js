@@ -3,23 +3,28 @@
 const feeds = {
   "/api/alerts": "https://www.panynj.gov/bin/portauthority/alerts?agency=PATH",
   "/api/departures": "https://www.panynj.gov/bin/portauthority/ridepath.json",
+  "/api/schedule": "https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip",
 };
 
 async function proxyFeed(url) {
+  const zip = url.endsWith(".zip");
   const headers = { "Cache-Control": "no-store" };
   try {
     const upstream = await fetch(url, {
-      headers: { Accept: "application/json" },
+      headers: { Accept: zip ? "application/zip" : "application/json" },
       signal: AbortSignal.timeout(7500),
     });
     if (!upstream.ok) throw new Error("PATH returned " + upstream.status);
-    return new Response(await upstream.text(), {
-      headers: {
-        ...headers,
-        "Content-Type": "application/json",
-        "X-Content-Type-Options": "nosniff",
+    return new Response(
+      zip ? await upstream.arrayBuffer() : await upstream.text(),
+      {
+        headers: {
+          ...headers,
+          "Content-Type": zip ? "application/zip" : "application/json",
+          "X-Content-Type-Options": "nosniff",
+        },
       },
-    });
+    );
   } catch (error) {
     console.error("PATH proxy request failed:", error.message);
     return Response.json(

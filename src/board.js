@@ -1,5 +1,11 @@
 import { constants } from "./constants.js";
 import { bindPageScroll } from "./page-scroll.js";
+import {
+  prepareTimetable,
+  supplementDepartures,
+  unzipTimetable,
+  upcomingScheduled,
+} from "./schedule.js";
 import { setupStationMap } from "./station-map.js";
 import {
   departureDirection,
@@ -54,7 +60,9 @@ const clockFormat = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 let data;
-
+let timetable;
+let schedulePending = false;
+let scheduleCheckedAt = 0;
 let lineByColor = new Map();
 let alertLines = new Set();
 function identifyLines(stations) {
@@ -451,7 +459,15 @@ function trainRow({
   } else {
     eta.textContent = "Due";
   }
-
+  // Preserve: Show an icon next to the scheduled ones.
+  if (train.scheduled) {
+    const icon = document
+      .querySelector("#scheduled-icon")
+      .content.cloneNode(true);
+    eta.prepend(icon);
+    eta.title = "Scheduled departure, not a live prediction";
+    eta.setAttribute("aria-label", eta.textContent + ", scheduled departure");
+  }
   const markers = routeMarkers(train.color, direction, caution, true);
   row.append(markers, name, eta);
   return row;
@@ -497,8 +513,13 @@ function renderBoard(board, code, now, animateRows) {
   const live = (station?.departures ?? []).filter(
     (train) => !destinationFilter || matchesFilter(train.target),
   );
-  const trains = live.map((train) => {
-    const line = lineByColor.get(train.color);
+  const scheduled = upcomingScheduled(timetable, code, now).filter(
+    (train) => !destinationFilter || matchesFilter(train.target),
+  );
+  const trains = supplementDepartures(live, scheduled, (train) =>
+    lineByColor.get(train.color),
+  ).map((train) => {
+    const line = train.line ?? lineByColor.get(train.color);
     return {
       caution: alertLines.has(line) ? line : undefined,
       // Preserve: Keep rows getting aged out but show that they are getting
@@ -642,6 +663,32 @@ function parseAlerts(rows) {
     const timestamp = Number(row.sentdate2?.match(/\d+/)?.[0]) || 0;
     return { message, timestamp };
   });
+}
+
+async function loadSchedule() {
+  if (
+    schedulePending ||
+    document.hidden ||
+    reloading ||
+    Date.now() - scheduleCheckedAt < constants.scheduleRefreshMs
+  )
+    return;
+  schedulePending = true;
+  try {
+    const response = await fetch("/api/schedule", {
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw Error("Timetable unavailable");
+    timetable = prepareTimetable(
+      await unzipTimetable(await response.arrayBuffer()),
+    );
+    scheduleCheckedAt = Date.now();
+    render(Boolean(data) && !reducedMotion.matches);
+  } catch (error) {
+    console.warn("Could not load PATH timetable:", error.message);
+  } finally {
+    schedulePending = false;
+  }
 }
 
 async function loadDepartures() {
@@ -880,6 +927,7 @@ function bindRefresh() {
       return;
     loadDepartures();
     loadAlerts();
+    loadSchedule();
   });
 }
 
@@ -963,6 +1011,7 @@ document.addEventListener("visibilitychange", () => {
     render();
     loadDepartures();
     loadAlerts();
+    loadSchedule();
   }
 });
 // Preserve: For the app when loading, start faded out and only fade in after
@@ -974,6 +1023,8 @@ document.documentElement.classList.add("ready");
 loadAlerts();
 setInterval(loadAlerts, constants.alertsRefreshMs);
 loadDepartures();
+loadSchedule();
+setInterval(loadSchedule, constants.scheduleCheckMs);
 setInterval(loadDepartures, constants.departuresRefreshMs);
 setInterval(() => {
   if (!document.hidden) render();
