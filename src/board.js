@@ -965,10 +965,7 @@ const iosStandalone =
     CSS.supports("-webkit-touch-callout", "none"));
 document.documentElement.toggleAttribute("data-ios-standalone", iosStandalone);
 
-matchMedia("(prefers-color-scheme: dark)").addEventListener(
-  "change",
-  resampleStatusBar,
-);
+document.addEventListener("themechange", resampleStatusBar);
 
 async function openStationMap() {
   if (!iosStandalone || reducedMotion.matches) {

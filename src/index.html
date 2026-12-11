@@ -11,7 +11,16 @@
       name="format-detection"
       content="telephone=no, address=no, email=no, date=no"
     />
-    <meta name="theme-color" content="#d9eff9" />
+    <meta
+      name="theme-color"
+      content="#d9eff9"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#101c2a"
+      media="(prefers-color-scheme: dark)"
+    />
     <meta
       name="description"
       content="Live departures from every PATH station."
@@ -21,6 +30,56 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <script>
+      // Resolve the saved preference before styles paint.
+      (() => {
+        const root = document.documentElement;
+        const system = matchMedia("(prefers-color-scheme: dark)");
+        let themePreference = "auto";
+        try {
+          const saved = localStorage.getItem("path-theme");
+          if (saved === "light" || saved === "dark") themePreference = saved;
+        } catch {}
+        function applyTheme() {
+          root.dataset.theme =
+            themePreference === "auto"
+              ? system.matches
+                ? "dark"
+                : "light"
+              : themePreference;
+          const logo = document.querySelector(".wordmark");
+          if (!logo) return;
+          logo.setAttribute("aria-pressed", String(themePreference !== "auto"));
+          const color = getComputedStyle(root)
+            .getPropertyValue("--bg-target")
+            .trim();
+          document
+            .querySelectorAll('meta[name="theme-color"]')
+            .forEach((meta) => {
+              meta.content = color;
+            });
+          document.dispatchEvent(new Event("themechange"));
+        }
+        applyTheme();
+        system.addEventListener("change", applyTheme);
+        document.addEventListener("DOMContentLoaded", () => {
+          document.querySelector(".wordmark").addEventListener("click", () => {
+            const systemTheme = system.matches ? "dark" : "light";
+            themePreference =
+              themePreference === "auto" || themePreference === systemTheme
+                ? systemTheme === "dark"
+                  ? "light"
+                  : "dark"
+                : "auto";
+            try {
+              localStorage.setItem("path-theme", themePreference);
+            } catch {}
+            applyTheme();
+          });
+          applyTheme();
+        });
+      })();
+    </script>
     <link rel="stylesheet" href="/board.css" />
     <script type="module" src="/board.js"></script>
   </head>
@@ -29,7 +88,14 @@
     <main class="shell">
       <header class="masthead">
         <h1>
-          <span class="wordmark">PATH</span>
+          <button
+            class="wordmark"
+            type="button"
+            aria-description="Switch between light and dark; pressed when using a fixed theme"
+            aria-pressed="false"
+          >
+            PATH
+          </button>
         </h1>
         <button
           class="refresh"

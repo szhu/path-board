@@ -1,47 +1,107 @@
+/* Preserve: Avoid double fades when colors inherit or depend on
+   other colors that are already transitioning. */
+
+/* One animated percentage drives all theme colors, including inherited
+   text, SVG currentColor and gradients. No nested color transitions. */
+@property --theme-progress {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+@property --press-progress {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --shade-progress {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
 :root {
   color-scheme: light;
-  --bg: #d9eff9;
-  --ink: #142938;
+  --theme-progress: 0%;
+  /* Theme transition. Reviewed visually 2026-12. */
+  --theme-fade: 160ms ease-out;
+  --bg-light: #d9eff9;
+  --bg-dark: #101c2a;
+  --bg-target: var(--bg-light);
+  --ink-light: #142938;
+  --navy-light: #153e5d;
+  --bg: color-mix(
+    in srgb,
+    var(--bg-light),
+    var(--bg-dark) var(--theme-progress)
+  );
+  --ink: color-mix(in srgb, var(--ink-light), #f4f9ff var(--theme-progress));
+  --blue: color-mix(in srgb, #14517e, #8bdef6 var(--theme-progress));
+  --navy: color-mix(in srgb, var(--navy-light), #233b50 var(--theme-progress));
+  --line: color-mix(in srgb, #a2c5d8, #354b60 var(--theme-progress));
+  --screen: color-mix(in srgb, #fffefa, #080c11 var(--theme-progress));
+  --control-bg: color-mix(in srgb, #f0f9fd, #172737 var(--theme-progress));
+  --row-line: color-mix(in srgb, #dbe2e5, #354b60 var(--theme-progress));
+  --muted: color-mix(in srgb, #3d596a, #a8bfd0 var(--theme-progress));
+  --map-paper: var(--screen);
+  --map-heading: color-mix(in srgb, #e6f4fa, #172737 var(--theme-progress));
+  --map-ring: color-mix(
+    in srgb,
+    var(--navy-light),
+    #a4d8ed var(--theme-progress)
+  );
+  --map-halo: color-mix(
+    in srgb,
+    rgb(34 125 162 / 42%),
+    rgb(139 222 246 / 38%) var(--theme-progress)
+  );
+  --ticker-bg: color-mix(in srgb, #174c78, #233b50 var(--theme-progress));
+  --live: color-mix(in srgb, #227da2, #9deca2 var(--theme-progress));
+  --active: color-mix(
+    in srgb,
+    rgb(0 27 47 / 16%),
+    rgb(0 0 0 / 25%) var(--theme-progress)
+  );
+  --direction-ink: var(--ink-light);
   --map-shade-strength: 46%;
+  --map-shade: color-mix(
+    in srgb,
+    color-mix(in srgb, transparent, var(--ink-light) var(--map-shade-strength)),
+    rgb(0 0 0 / 65%) var(--theme-progress)
+  );
+  --map-status-color: color-mix(
+    in srgb,
+    color-mix(
+      in srgb,
+      var(--bg-light),
+      var(--ink-light) var(--map-shade-strength)
+    ),
+    color-mix(in srgb, var(--bg-dark), black 65%) var(--theme-progress)
+  );
   /* Lead time for the iOS status bar tint. Reviewed 2026-12. */
 
   /* Preserve: Make the status bar finish 75ms earlier than the backdrop. */
   --status-bar-lead: 75ms;
-  --map-shade: color-mix(
-    in srgb,
-    transparent,
-    var(--ink) var(--map-shade-strength)
-  );
-  --map-status-color: color-mix(
-    in srgb,
-    var(--bg),
-    var(--ink) var(--map-shade-strength)
-  );
-  --blue: #14517e;
-  --navy: #153e5d;
-  --line: #a2c5d8;
-  --screen: #fffefa;
-  --control-bg: #f0f9fd;
   --control-height: 44px;
-  --row-line: #dbe2e5;
-  --muted: #3d596a;
-  --map-paper: var(--screen);
-  --map-heading: #e6f4fa;
-  --map-ring: var(--navy);
-  --map-halo: rgb(34 125 162 / 42%);
-  --ticker-bg: #174c78;
-  --live: #227da2;
-  --active: rgb(0 27 47 / 16%);
-  --direction-ink: #142938;
   font-family:
     system-ui,
     -apple-system,
     sans-serif;
   background: var(--bg);
   color: var(--ink);
+  transition: --theme-progress var(--theme-fade);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   touch-action: manipulation;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --theme-progress: 100%;
+  --bg-target: var(--bg-dark);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --theme-fade: 0ms;
+  }
 }
 * {
   box-sizing: border-box;
@@ -66,10 +126,14 @@ body {
   inset: 0 0 auto;
   z-index: 3;
   block-size: 13px;
-  background-color: var(--bg);
+  background-color: color-mix(
+    in srgb,
+    var(--bg),
+    var(--map-status-color) var(--shade-progress)
+  );
   background-clip: text;
   pointer-events: none;
-  transition: background-color
+  transition: --shade-progress
     calc(var(--page-fade-duration) - var(--status-bar-lead)) ease-out;
 }
 :root[data-ios-standalone] .status-bar-color[data-resample] {
@@ -90,7 +154,7 @@ body {
 is open. */
 :root[data-ios-standalone]:is([data-map-opening], :has(#station-map[open]))
   .status-bar-color {
-  background-color: var(--map-status-color);
+  --shade-progress: 100%;
 }
 :root[data-ios-standalone]:is([data-map-opening], :has(#station-map[open]))
   body::before {
@@ -149,7 +213,6 @@ h1 {
   padding-block: 0;
   padding-inline: 2px 4px;
   border: 0;
-  background: transparent;
   -webkit-touch-callout: none;
   transform: skewX(-14deg);
   font:
@@ -163,7 +226,7 @@ h1 {
   block-size: var(--control-height);
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--control-bg);
+  --button-bg: var(--control-bg);
 }
 .refresh {
   inline-size: 155px;
@@ -280,7 +343,6 @@ h2 {
   border: 0;
   border-radius: 4px;
   padding: 0 6px 5px 0;
-  background: transparent;
 }
 .route-caution-icon {
   display: block;
@@ -336,11 +398,7 @@ button.destination {
   padding: 0;
   border: 0;
   border-radius: 3px;
-  background: transparent;
   text-align: start;
-}
-button.destination:active {
-  background: var(--active);
 }
 #destination-filter {
   view-transition-name: destination-filter;
@@ -371,11 +429,6 @@ button.destination:active {
   padding: 0;
   border: 0;
   border-radius: 3px;
-  background: transparent;
-}
-#switch-destination-mode:active,
-#clear-destination:active {
-  background: var(--active);
 }
 #clear-destination {
   flex: none;
@@ -383,7 +436,6 @@ button.destination:active {
   padding-inline: 8px;
   border: 0;
   border-radius: 3px;
-  background: transparent;
 }
 .ticker {
   view-transition-name: board-footer;
@@ -548,15 +600,20 @@ button.destination:active {
   color: var(--ink);
 }
 #station-map::backdrop {
-  background: var(--map-shade);
+  --shade-progress: 100%;
+  background: color-mix(
+    in srgb,
+    transparent,
+    var(--map-shade) var(--shade-progress)
+  );
 }
 @media (prefers-reduced-motion: no-preference) {
   #station-map::backdrop {
-    transition: background-color var(--page-fade-duration) ease-out;
+    transition: --shade-progress var(--page-fade-duration) ease-out;
   }
   @starting-style {
     #station-map[open]::backdrop {
-      background: transparent;
+      --shade-progress: 0%;
     }
   }
 }
@@ -600,7 +657,6 @@ body:has(#station-map[open]) {
   height: var(--control-height);
   border: 0;
   border-radius: 5px;
-  background: transparent;
   font-size: 1.35rem;
 }
 .map-regions {
@@ -634,7 +690,6 @@ body:has(#station-map[open]) {
   border-radius: 4px;
   appearance: none;
   overflow: visible;
-  background: transparent;
   font-size: 0.78rem;
   font-weight: 650;
   line-height: 1.1;
@@ -760,7 +815,6 @@ their own :active state that is darkened. */
 }
 #alerts-toggle {
   border: 0;
-  background: transparent;
   font-weight: 650;
 }
 #alerts-panel {
@@ -827,17 +881,21 @@ their own :active state that is darkened. */
 }
 button,
 .alerts-content a {
+  background-color: color-mix(
+    in srgb,
+    var(--button-bg, transparent),
+    var(--active) var(--press-progress)
+  );
   transition:
-    background-color 100ms ease-out,
+    --press-progress 100ms ease-out,
     opacity var(--interaction-feedback-duration) ease-out;
 }
 button:active,
-#alerts-toggle:active,
 .alerts-content a:active {
-  background-color: var(--active);
+  --press-progress: 100%;
 }
 .map-station:active {
-  background: transparent;
+  --press-progress: 0%;
 }
 .map-station:active .map-station-name {
   color: var(--ink);
