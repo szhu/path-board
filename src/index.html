@@ -29,8 +29,7 @@
     <main class="shell">
       <header class="masthead">
         <h1>
-          <span class="wordmark">PATH</span
-          ><span class="title-label">Departure board</span>
+          <span class="wordmark">PATH</span>
         </h1>
         <button
           class="refresh"
@@ -39,7 +38,14 @@
           aria-description="Press and hold to reload the page"
           title="Refresh departures. Hold to reload the page."
         >
-          ↻
+          <span class="refresh-status">
+            <span id="feed-status" role="status">Connecting</span>
+            <time
+              id="clock"
+              title="Last successful departure feed retrieval, Eastern time"
+            ></time>
+          </span>
+          <span class="refresh-icon" aria-hidden="true">↻</span>
         </button>
       </header>
 
@@ -53,7 +59,10 @@
           aria-controls="station-map"
           aria-labelledby="station-label primary-name"
         >
-          <span id="primary-name">Choose a station</span>
+          <span id="primary-name" class="station-range"
+            ><span>Choose a station</span><span hidden></span
+            ><span hidden></span
+          ></span>
         </button>
       </div>
       <div id="destination-filter" hidden>
@@ -88,25 +97,17 @@
           Clear ×
         </button>
       </div>
-      <div id="primary-board" hidden></div>
-
-      <div id="adjacent-board" hidden></div>
+      <div class="station-boards"></div>
 
       <footer class="ticker">
-        <div class="ticker-status">
-          <span id="feed-status" role="status">Connecting</span>
-          <time
-            id="clock"
-            title="Last successful departure feed retrieval, Eastern time"
-          ></time>
-        </div>
         <button
           id="alerts-toggle"
           type="button"
           aria-expanded="false"
           aria-controls="alerts-panel"
         >
-          Service alerts
+          <span id="alerts-caution" hidden></span>
+          <span id="alerts-label">Service alerts</span>
         </button>
       </footer>
       <section id="alerts-panel" aria-label="Service alerts" inert>
@@ -129,8 +130,8 @@
 
     <dialog id="station-map" aria-labelledby="station-map-title">
       <header class="map-heading">
-        <h2 id="station-map-title">
-          <span>Choose a station</span><span></span><span></span>
+        <h2 id="station-map-title" class="station-range">
+          <span>Choose a station</span><span hidden></span><span hidden></span>
         </h2>
         <form method="dialog">
           <button
@@ -142,14 +143,12 @@
           </button>
         </form>
       </header>
+      <p id="map-drag-hint" class="map-drag-hint">Drag to select multiple</p>
       <div class="map-regions" aria-hidden="true">
         <span>New Jersey</span><span>New York</span>
       </div>
       <div id="map-diagram" class="map-diagram">
         <canvas aria-hidden="true"></canvas>
-        <p id="map-drag-hint" class="map-drag-hint" aria-hidden="true">
-          Drag to a neighboring station to show both stations.
-        </p>
       </div>
       <p id="map-status" class="sr-only" role="status"></p>
     </dialog>
@@ -170,7 +169,7 @@
       <svg class="route-caution-icon" viewBox="0 0 16 16" aria-hidden="true">
         <path
           d="M6.95 2.3a1.2 1.2 0 0 1 2.1 0l5.75 10.25a1.15 1.15 0 0 1-1 1.7H2.2a1.15 1.15 0 0 1-1-1.7Z"
-          fill="var(--screen)"
+          fill="var(--caution-fill, var(--screen))"
           stroke="currentColor"
           stroke-width="1.25"
           stroke-linejoin="round"

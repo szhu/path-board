@@ -117,6 +117,7 @@ test("dragging across adjacent stations commits the selection and closes the map
   await page.mouse.move(...(await center("HOB")));
   await page.mouse.down();
   await page.mouse.move(...(await center("NEW")), { steps: 10 });
+  await page.mouse.move(...(await center("EXP")), { steps: 10 });
   await page.mouse.up();
   await page.locator("#station-map[open]").waitFor({ state: "hidden" });
   await page.waitForFunction(
@@ -124,5 +125,35 @@ test("dragging across adjacent stations commits the selection and closes the map
       new URL(globalThis.location.href).searchParams.get("station") === "HOB",
   );
   const params = new URL(page.url()).searchParams;
-  assert.equal(params.get("adjacent"), "NEW");
+  assert.equal(params.get("path"), "HOB,NEW,EXP");
+});
+
+test("unusable departure entries stay visible after valid rows", async (t) => {
+  const messages = [
+    message("Incomplete ETA", null),
+    message(
+      "Old prediction",
+      420,
+      "D93A30",
+      new Date(+initialTime - 360_000).toISOString(),
+    ),
+    message("Invalid color", 90, "garbage"),
+    message("Valid prediction", 120),
+    null,
+  ];
+  const { page } = await openBoard(t, {
+    results: [station("GRV", messages)],
+  });
+  const rows = page.locator(".train");
+  await rows.nth(4).waitFor();
+  const names = await rows.locator(".destination").allTextContents();
+  assert.deepEqual(names, [
+    "Old prediction",
+    "Valid prediction",
+    "Incomplete ETA",
+    "Invalid color",
+    "?",
+  ]);
+  assert.equal(await rows.nth(2).locator(".eta").textContent(), "?");
+  assert.equal(await rows.nth(4).locator(".eta").textContent(), "?");
 });
