@@ -1,16 +1,24 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { feeds } from "../src/feeds.js";
+import { proxyUrl } from "../src/proxy.js";
 
 const snapshot = JSON.parse(
   await readFile("scripts/screenshot-data.json", "utf8"),
 );
-const date = new Date(snapshot.capturedAt);
+const time = new Date(snapshot.capturedAt);
 const origin = "http://localhost";
+function proxy(url) {
+  return proxyUrl(url, { mode: "same-origin" });
+}
+const departures = proxy(feeds.departures);
+const alerts = proxy(feeds.alerts);
+const schedule = proxy(feeds.schedule);
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
-const { default: worker } = await import("../dist/server/index.js");
-
 try {
   const page = await browser.newPage({
     colorScheme: "light",
@@ -22,37 +30,42 @@ try {
     timezoneId: "America/New_York",
     viewport: { height: 844, width: 390 },
   });
-  await page.clock.setFixedTime(date);
+  await page.clock.setFixedTime(time);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-
-    if (url.pathname === "/api/departures" || url.pathname === "/api/alerts")
+    const path = url.pathname + url.search;
+    if (path === departures || path === alerts)
       return route.fulfill({
-        headers: { Date: date.toUTCString() },
-        json:
-          url.pathname === "/api/departures"
-            ? snapshot.departures
-            : snapshot.alerts,
+        headers: { Date: time.toUTCString() },
+        json: path === departures ? snapshot.departures : snapshot.alerts,
       });
-    if (url.pathname === "/api/schedule") return route.fulfill({ status: 503 });
-    const response = await worker.fetch(new Request(url));
-    return route.fulfill({
-      body: Buffer.from(await response.arrayBuffer()),
-      headers: Object.fromEntries(response.headers),
-      status: response.status,
-    });
+    // The captured live rows already fill both boards.
+    if (path === schedule) return route.fulfill({ status: 503 });
+    const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+    try {
+      await route.fulfill({ path: join("dist/client", file) });
+    } catch {
+      await route.fulfill({ status: 404 });
+    }
   });
-
   await page.goto(origin + "/?station=NEW&path=NEW%2CHOB");
-  await page.locator(".train").first().waitFor();
-  await page.waitForLoadState("networkidle");
-  await mkdir("docs", { recursive: true });
-  const options = { animations: "disabled", quality: 95, type: "jpeg" };
-  await page.screenshot({ ...options, path: "docs/departure-board.jpg" });
+  await page.locator("html.ready").waitFor();
+  await page.locator(".train").nth(7).waitFor();
+  await page.screenshot({
+    animations: "disabled",
+    path: "docs/departure-board.jpg",
+    quality: 95,
+    type: "jpeg",
+  });
   await page.locator("#primary").click();
   await page.locator("#station-map[open]").waitFor();
-  await page.screenshot({ ...options, path: "docs/station-picker.jpg" });
+  await page.screenshot({
+    animations: "disabled",
+    path: "docs/station-picker.jpg",
+    quality: 95,
+    type: "jpeg",
+  });
 } finally {
   await browser.close();
 }

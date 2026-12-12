@@ -6,26 +6,26 @@
     {
       "purpose": "any",
       "sizes": "192x192",
-      "src": "/icon-192.png",
+      "src": "./icon-192.png",
       "type": "image/png"
     },
     {
       "purpose": "any",
       "sizes": "512x512",
-      "src": "/icon-512.png",
+      "src": "./icon-512.png",
       "type": "image/png"
     },
     {
       "purpose": "maskable",
       "sizes": "512x512",
-      "src": "/icon-maskable-512.png",
+      "src": "./icon-maskable-512.png",
       "type": "image/png"
     }
   ],
-  "id": "/",
+  "id": "./",
   "name": "PATH Board",
-  "scope": "/",
+  "scope": "./",
   "short_name": "PATH Board",
-  "start_url": "/",
+  "start_url": "./",
   "theme_color": "#d9eff9"
 }

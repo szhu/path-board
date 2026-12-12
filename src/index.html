@@ -27,17 +27,24 @@
     />
     <meta name="apple-mobile-web-app-title" content="PATH Board" />
     <title>PATH Board</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
     <script>
       // Resolve the saved preference before styles paint.
       (() => {
+        // Storage is scoped to the app directory, not merely the origin.
+        const prefix = new URL(".", document.baseURI).pathname.slice(1);
+        const storage = (window.pathStorage = {
+          getItem: (key) => localStorage.getItem(prefix + key),
+          setItem: (key, value) => localStorage.setItem(prefix + key, value),
+          removeItem: (key) => localStorage.removeItem(prefix + key),
+        });
         const root = document.documentElement;
         const system = matchMedia("(prefers-color-scheme: dark)");
         let inverted = false;
         try {
-          inverted = localStorage.getItem("path-invert-theme") === "true";
+          inverted = storage.getItem("path-invert-theme") === "true";
         } catch {}
         function applyTheme() {
           root.dataset.theme = system.matches !== inverted ? "dark" : "light";
@@ -60,7 +67,7 @@
           document.querySelector(".wordmark").addEventListener("click", () => {
             inverted = !inverted;
             try {
-              localStorage.setItem("path-invert-theme", String(inverted));
+              storage.setItem("path-invert-theme", String(inverted));
             } catch {}
             applyTheme();
           });
@@ -68,8 +75,8 @@
         });
       })();
     </script>
-    <link rel="stylesheet" href="/board.css" />
-    <script type="module" src="/board.js"></script>
+    <link rel="stylesheet" href="./board.css" />
+    <script type="module" src="./board.js"></script>
   </head>
   <body>
     <div class="status-bar-color" aria-hidden="true"></div>

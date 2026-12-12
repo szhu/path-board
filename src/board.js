@@ -1,5 +1,7 @@
 import { constants } from "./constants.js";
+import { feeds } from "./feeds.js";
 import { bindPageScroll } from "./page-scroll.js";
+import { fetchViaProxy } from "./proxy.js";
 import {
   prepareTimetable,
   supplementDepartures,
@@ -32,6 +34,7 @@ document.documentElement.style.setProperty(
   constants.interactionFeedbackMs + "ms",
 );
 
+const storage = window.pathStorage;
 const mapTrigger = document.querySelector("#primary");
 const primaryName = document.querySelector("#primary-name");
 const template = document.querySelector("#station-board");
@@ -165,16 +168,14 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
       // Preserve: What I want to persist when the filter is cleared is whether
       // we filter by direction or by terminal stop, not which direction or
       // which terminal stop.
-      localStorage.setItem("path-filter-mode", filterMode);
+      storage.setItem("path-filter-mode", filterMode);
       if (destinationFilter)
-        localStorage.setItem("path-destination-filter", destinationFilter);
-      else localStorage.removeItem("path-destination-filter");
-      if (filterStation)
-        localStorage.setItem("path-filter-station", filterStation);
-      else localStorage.removeItem("path-filter-station");
-      if (filterHeading)
-        localStorage.setItem("path-filter-heading", filterHeading);
-      else localStorage.removeItem("path-filter-heading");
+        storage.setItem("path-destination-filter", destinationFilter);
+      else storage.removeItem("path-destination-filter");
+      if (filterStation) storage.setItem("path-filter-station", filterStation);
+      else storage.removeItem("path-filter-station");
+      if (filterHeading) storage.setItem("path-filter-heading", filterHeading);
+      else storage.removeItem("path-filter-heading");
     } catch {
       // The URL still records the filter.
     }
@@ -301,12 +302,12 @@ function setSelection(codes, save = false) {
         url.searchParams.delete(key);
     window.history.replaceState(null, "", url);
     try {
-      localStorage.setItem("path-station-view", selection[0]);
-      localStorage.setItem("path-station-path", selection.join(","));
+      storage.setItem("path-station-view", selection[0]);
+      storage.setItem("path-station-path", selection.join(","));
       if (clearFilter) {
-        localStorage.removeItem("path-destination-filter");
-        localStorage.removeItem("path-filter-heading");
-        localStorage.removeItem("path-filter-station");
+        storage.removeItem("path-destination-filter");
+        storage.removeItem("path-filter-heading");
+        storage.removeItem("path-filter-station");
       }
     } catch {
       /* Best-effort operation. */
@@ -324,12 +325,12 @@ function restoreSelection() {
   let savedPath;
   let savedAnchor;
   try {
-    savedStation = localStorage.getItem("path-station-view");
-    savedDestination = localStorage.getItem("path-destination-filter");
-    savedHeading = localStorage.getItem("path-filter-heading");
-    savedAnchor = localStorage.getItem("path-filter-station");
-    savedPath = localStorage.getItem("path-station-path");
-    if (localStorage.getItem("path-filter-mode") === "direction")
+    savedStation = storage.getItem("path-station-view");
+    savedDestination = storage.getItem("path-destination-filter");
+    savedHeading = storage.getItem("path-filter-heading");
+    savedAnchor = storage.getItem("path-filter-station");
+    savedPath = storage.getItem("path-station-path");
+    if (storage.getItem("path-filter-mode") === "direction")
       filterMode = "direction";
   } catch {
     // Start from the URL when storage is unavailable.
@@ -675,7 +676,8 @@ async function loadSchedule() {
     return;
   schedulePending = true;
   try {
-    const response = await fetch("/api/schedule", {
+    const response = await fetchViaProxy(feeds.schedule, {
+      headers: { Accept: "application/zip" },
       signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) throw Error("Timetable unavailable");
@@ -697,7 +699,8 @@ async function loadDepartures() {
   refresh.setAttribute("aria-busy", "true");
   let animateRows = false;
   try {
-    const response = await fetch("/api/departures", {
+    const response = await fetchViaProxy(feeds.departures, {
+      headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error("Feed unavailable");
@@ -813,7 +816,8 @@ async function loadAlerts() {
   if (alertsPending || document.hidden || reloading) return;
   alertsPending = true;
   try {
-    const response = await fetch("/api/alerts", {
+    const response = await fetchViaProxy(feeds.alerts, {
+      headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error("Alerts unavailable");

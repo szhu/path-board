@@ -1,46 +1,38 @@
 // Preserve: Keep the server as simple as possible, just being a proxy with
 // allowlist patterns.
-const feeds = {
-  "/api/alerts": "https://www.panynj.gov/bin/portauthority/alerts?agency=PATH",
-  "/api/departures": "https://www.panynj.gov/bin/portauthority/ridepath.json",
-  "/api/schedule": "https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip",
-};
-
-async function proxyFeed(url) {
-  const zip = url.endsWith(".zip");
-  const headers = { "Cache-Control": "no-store" };
+async function forward(url, request) {
+  const headers = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
   try {
+    const timeout = AbortSignal.timeout(proxyRequestTimeoutMs);
     const upstream = await fetch(url, {
-      headers: { Accept: zip ? "application/zip" : "application/json" },
-      signal: AbortSignal.timeout(7500),
+      headers: { Accept: request.headers.get("Accept") || "*/*" },
+      signal: request.signal
+        ? AbortSignal.any([request.signal, timeout])
+        : timeout,
     });
-    if (!upstream.ok) throw new Error("PATH returned " + upstream.status);
-    return new Response(
-      zip ? await upstream.arrayBuffer() : await upstream.text(),
-      {
-        headers: {
-          ...headers,
-          "Content-Type": zip ? "application/zip" : "application/json",
-          "X-Content-Type-Options": "nosniff",
-        },
-      },
-    );
+    const type = upstream.headers.get("Content-Type");
+    if (type) headers["Content-Type"] = type;
+    const body = [204, 205, 304].includes(upstream.status)
+      ? null
+      : await upstream.arrayBuffer();
+    return new Response(body, { headers, status: upstream.status });
   } catch (error) {
-    console.error("PATH proxy request failed:", error.message);
-    return Response.json(
-      { error: "PATH feed unavailable" },
-      { headers, status: 502 },
-    );
+    if (!request.signal?.aborted)
+      console.error("Proxy request failed:", error.message);
+    return new Response("Upstream request failed", { headers, status: 502 });
   }
 }
 
 export default {
   async fetch(request) {
     const { pathname: path, search } = new URL(request.url);
-    if (Object.hasOwn(feeds, path) && !search) {
+    if (Object.hasOwn(allowlist, path)) {
       if (request.method !== "GET")
         return new Response(null, { headers: { Allow: "GET" }, status: 405 });
-      return proxyFeed(feeds[path]);
+      return forward(allowlist[path] + search, request);
     }
     if (!Object.hasOwn(assets, path))
       return new Response("Not found", { status: 404 });

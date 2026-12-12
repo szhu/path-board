@@ -35,6 +35,8 @@ export const constants = {
   // Duration of the page fade in and out and the station chooser backdrop.
   // Reviewed 2026-12.
   pageFadeMs: 300,
+  // Maximum duration of a same-origin proxy upstream request. Reviewed 2026-12.
+  proxyRequestTimeoutMs: 60_000,
   // How often to check whether the timetable needs to be refreshed. Reviewed
   // 2026-12.
   scheduleCheckMs: 60_000,

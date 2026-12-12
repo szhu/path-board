@@ -22,7 +22,7 @@ npm run lint
 npm run build
 ```
 
-The build produces a self-contained Worker in `dist/server/index.js`.
+The build produces static files in `dist/client` and a Worker in `dist/server/index.js`.
 
 Regenerate both README screenshots and run the browser spot checks:
 
@@ -39,7 +39,25 @@ The script uses the built app, a 390 × 844 viewport, and the saved PATH departu
 <details>
 <summary>Deployment</summary>
 
-ChatGPT Sites: deploy the Worker build.
+For GitHub Pages, run `npm run deploy:github-pages`. This builds the current working directory, including uncommitted edits, and pushes the static site to the `gh-pages` branch on `origin`. It leaves your checkout and staged changes alone. In the repository’s Pages settings, select the root of `gh-pages` as the publishing source.
+
+- Other static hosts: publish `dist/client`.
+- Vercel: import the repository.
+- ChatGPT Sites: deploy the Worker build.
+
+Set `PATH_PROXY` at build time to choose how the app fetches PATH data:
+
+| Value | Behavior |
+| --- | --- |
+| `auto` (default) | Same-origin proxy on supported hosts, cors.dev elsewhere |
+| `same-origin` | Use a same-origin proxy with the allowlisted PATH URLs |
+| `cors.dev` | Use the public CORS relay |
+| `direct` | Fetch PATH URLs directly (requires upstream CORS) |
+| `custom` | Set `PATH_PROXY_TEMPLATE` to an HTTPS URL containing `{url}` |
+
+`{url}` is replaced with the encoded upstream URL. Build-time proxy configuration is public; do not include secrets.
+
+cors.dev compatibility with all PATH feeds has not yet been confirmed.
 
 </details>
 
