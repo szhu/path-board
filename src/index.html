@@ -27,17 +27,24 @@
     />
     <meta name="apple-mobile-web-app-title" content="PATH Board" />
     <title>PATH Board</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
     <script>
       // Resolve the saved preference before styles paint.
       (() => {
+        // Storage is scoped to the app directory, not merely the origin.
+        const prefix = new URL(".", document.baseURI).pathname.slice(1);
+        const storage = (window.pathStorage = {
+          getItem: (key) => localStorage.getItem(prefix + key),
+          setItem: (key, value) => localStorage.setItem(prefix + key, value),
+          removeItem: (key) => localStorage.removeItem(prefix + key),
+        });
         const root = document.documentElement;
         const system = matchMedia("(prefers-color-scheme: dark)");
         let themePreference = "auto";
         try {
-          const saved = localStorage.getItem("path-theme");
+          const saved = storage.getItem("path-theme");
           if (saved === "light" || saved === "dark") themePreference = saved;
         } catch {}
         function applyTheme() {
@@ -72,7 +79,7 @@
                   : "dark"
                 : "auto";
             try {
-              localStorage.setItem("path-theme", themePreference);
+              storage.setItem("path-theme", themePreference);
             } catch {}
             applyTheme();
           });
@@ -80,8 +87,8 @@
         });
       })();
     </script>
-    <link rel="stylesheet" href="/board.css" />
-    <script type="module" src="/board.js"></script>
+    <link rel="stylesheet" href="./board.css" />
+    <script type="module" src="./board.js"></script>
   </head>
   <body>
     <div class="status-bar-color" aria-hidden="true"></div>

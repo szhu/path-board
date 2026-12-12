@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { feeds } from "../src/feeds.js";
+import { proxyUrl } from "../src/proxy.js";
 
-const { default: worker } = await import("../dist/server/index.js");
+function proxy(url) {
+  return proxyUrl(url, { mode: "same-origin" });
+}
 
 const initialTime = new Date("2026-12-01T15:00:00Z");
 
@@ -46,21 +51,18 @@ async function openBoard(
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname === "/api/departures") {
+    const path = url.pathname + url.search;
+    if (path === proxy(feeds.departures)) {
       if (failed) return route.fulfill({ status: 503 });
       return route.fulfill({
         headers: { Date: time.toUTCString() },
         json: { results },
       });
     }
-    if (url.pathname === "/api/alerts") return route.fulfill({ json: [] });
-    if (url.pathname === "/api/schedule") return route.fulfill({ status: 503 });
-    const response = await worker.fetch(new Request(url));
-    return route.fulfill({
-      body: Buffer.from(await response.arrayBuffer()),
-      headers: Object.fromEntries(response.headers),
-      status: response.status,
-    });
+    if (path === proxy(feeds.alerts)) return route.fulfill({ json: [] });
+    if (path === proxy(feeds.schedule)) return route.fulfill({ status: 503 });
+    const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+    return route.fulfill({ path: join("dist/client", file) });
   });
   await page.goto(origin + "/?" + query);
   await page.locator(".train").first().waitFor();

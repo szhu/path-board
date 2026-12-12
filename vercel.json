@@ -1,0 +1,19 @@
+{
+  "buildCommand": "npm run build",
+  "framework": null,
+  "outputDirectory": "dist/client",
+  "rewrites": [
+    {
+      "destination": "https://www.panynj.gov/bin/portauthority/ridepath.json",
+      "source": "/proxy/https/www.panynj.gov/bin/portauthority/ridepath.json"
+    },
+    {
+      "destination": "https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip",
+      "source": "/proxy/https/www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip"
+    },
+    {
+      "destination": "https://www.panynj.gov/bin/portauthority/alerts",
+      "source": "/proxy/https/www.panynj.gov/bin/portauthority/alerts"
+    }
+  ]
+}

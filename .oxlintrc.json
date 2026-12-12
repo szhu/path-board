@@ -86,7 +86,9 @@
       },
       "files": ["src/worker.js"],
       "globals": {
-        "assets": "readonly"
+        "allowlist": "readonly",
+        "assets": "readonly",
+        "proxyRequestTimeoutMs": "readonly"
       },
       "rules": {
         "no-restricted-globals": "off"
