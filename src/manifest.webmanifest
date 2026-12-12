@@ -1,6 +1,6 @@
 {
   "background_color": "#d9eff9",
-  "description": "Live departures from every PATH station.",
+  "description": "An unofficial, mobile-first departure board for PATH trains.",
   "display": "standalone",
   "icons": [
     {
