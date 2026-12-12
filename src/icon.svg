@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="artwork" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>PATH Board icon</title>
+  <rect width="1024" height="1024" fill="#9dcee5" />
+  <!-- Preserve: You must only deviate from the map for simplification purposes.
+       If something is almost a straight line or a smooth curve, make it exactly that. -->
+  <g id="map-layer" transform="translate(40.96 -10.24) translate(512 512) scale(.96) translate(-512 -512)">
+    <g id="land-layer" fill="#6f765c">
+      <path
+        d="M-2500 -2500H995
+           L355 -24
+           C329 114 267 249 241 443
+           L213 626
+           C205 741 103 772 -24 894
+           L-2500 3300Z" />
+      <path
+        d="M615 -24
+           L660 -2500H3000V286
+           L1048 684
+           L827 729
+           L732 813
+           C666 875 622 916 570 916
+           C510 916 462 852 465 786
+           C481 617 613 248 615 -24Z" />
+    </g>
+    <g id="routes" fill="none" stroke-width="50" stroke-linecap="round" stroke-linejoin="round">
+      <path id="route-red" stroke="#d93a30" d="M-2500 -139.33864 L742 711.89" />
+      <path id="route-green" stroke="#63aa13"
+        d="M291 101H253
+           A41.5 41.5 0 0 0 211.5 142.5
+           C211.5 187 211.34102 245.62425 185.93378 280.77672
+           C162.83628 312.73351 157.89530 362.31304 145.24973 410.48076
+           A78 78 0 0 0 200.88685 505.73050
+           L742 647.79" />
+      <path id="route-orange" stroke="#ff9900"
+        d="M-2500 -203.33864
+           L50 466.11788
+           A78 78 0 0 0 145.24973 410.48076
+           C166.32568 330.20122 166 246 264 246
+           H548
+           A411 411 0 0 0 920.49250 8.69611
+           L1596.68172 -1441.39635" />
+      <path id="route-blue" stroke="#4d92fb"
+        d="M291 101H253
+           A41.5 41.5 0 0 0 253 184
+           H548
+           A349 349 0 0 0 864.30142 -17.50623
+           L1540.49064 -1467.59869" />
+    </g>
+  </g>
+  <g id="countdown" transform="translate(298.96 633.24) translate(349 160.5) scale(.93) translate(-349 -160.5)">
+    <rect width="698" height="321" rx="69" fill="#1c3044" />
+    <rect x="30" y="30" width="638" height="261" rx="43" fill="#fffcf4" />
+    <path d="M30 160H668V248Q668 291 625 291H73Q30 291 30 248Z" fill="#eeeee5" />
+    <circle cx="96" cy="94" r="37" fill="#ff9900" />
+    <circle cx="96" cy="226" r="37" fill="#63aa13" />
+    <g id="glyphs" fill="#132e48">
+      <g opacity=".67">
+        <g transform="translate(469.02 94) scale(1.04 .84)">
+          <rect x="-24" y="-47" width="48" height="94" rx="12" />
+        </g>
+        <text x="618" y="111.82" text-anchor="end" font-family="Arial,sans-serif" font-weight="650" font-size="54">min</text>
+      </g>
+      <g opacity=".67">
+        <g transform="translate(469.02 226) scale(1.04 .84)">
+          <rect x="-24" y="-47" width="48" height="94" rx="12" />
+        </g>
+        <text x="618" y="243.82" text-anchor="end" font-family="Arial,sans-serif" font-weight="650" font-size="54">min</text>
+      </g>
+    </g>
+  </g>
+</svg>
