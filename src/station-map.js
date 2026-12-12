@@ -1,5 +1,5 @@
 import { constants } from "./constants.js";
-import { layout } from "./data/map.js";
+import { columns, layout } from "./data/map.js";
 import {
   adjacentStations,
   extendStationRange,
@@ -27,6 +27,154 @@ function routeSegments() {
     }
   }
   return segments;
+}
+
+// Preserve: Have curved turns instead of angles where possible. Make the curves
+// as large as possible without messing up alignment of things that should be in
+// a row.
+
+// Draw the major route bends, not a separate decorative S-curve at every
+// station.
+function cubicPoints(start, c, d, end) {
+  return Array.from({ length: 33 }, (_, i) => {
+    const t = i / 32,
+      k = 1 - t;
+    return [0, 1].map(
+      (j) =>
+        k * k * k * start[j] +
+        3 * k * k * t * c[j] +
+        3 * k * t * t * d[j] +
+        t * t * t * end[j],
+    );
+  });
+}
+function arcPoints(angle, point) {
+  return Array.from({ length: 33 }, (_, i) => point((angle * i) / 32));
+}
+function joinPoints(...pieces) {
+  const joined = [];
+  for (const piece of pieces)
+    for (const point of piece) {
+      const last = joined.at(-1);
+      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1e-7)
+        joined.push(point);
+    }
+  return joined;
+}
+
+export function mapEdgePoints(key, points) {
+  const [a, b] = key.split("/");
+  const start = points.get(a),
+    end = points.get(b);
+  const [ax, ay] = start,
+    [bx, by] = end,
+    dx = bx - ax,
+    dy = by - ay;
+
+  // Hoboken is a stub terminal: turn west, then green continues straight south
+  // and blue doubles back into the uptown crossing.
+  if (key === "HOB/NEW") {
+    const r = Math.min(-dx, dy);
+    const arc = arcPoints(Math.PI / 2, (t) => [
+      ax - r * Math.sin(t),
+      ay + r * (1 - Math.cos(t)),
+    ]);
+    return joinPoints(arc, [end]);
+  }
+
+  // Blue and orange use the same eastward corridor and Manhattan turn. Their
+  // lanes are separated by the normal offsets below.
+  if (key === "HOB/CHR" || key === "NEW/CHR") {
+    const [hx, hy] = points.get("HOB"),
+      [nx, ny] = points.get("NEW");
+    const r = Math.min((bx - hx) * 0.32, (ny - by) * 0.25);
+    const crossY = by + r;
+    const last = arcPoints(Math.PI / 2, (t) => [
+      bx - r + r * Math.sin(t),
+      by + r * Math.cos(t),
+    ]);
+    if (key === "HOB/CHR") {
+      const rx = Math.max(3, hx - nx - 8),
+        ry = (crossY - hy) / 2;
+      const u = arcPoints(Math.PI, (t) => [
+        hx - rx * Math.sin(t),
+        hy + ry * (1 - Math.cos(t)),
+      ]);
+      return joinPoints(u, last);
+    }
+    const nr = Math.min((ay - crossY) * 0.75, (hx - ax) * 0.9);
+    const corner = arcPoints(Math.PI / 2, (t) => [
+      ax + nr * (1 - Math.cos(t)),
+      crossY + nr * (1 - Math.sin(t)),
+    ]);
+    return joinPoints([start], corner, last);
+  }
+  if (key === "JSQ/GRV")
+    return cubicPoints(
+      start,
+      [ax, ay + dy * 0.68],
+      [ax + dx * 0.28, by - dy * 0.04],
+      end,
+    );
+  if (key === "GRV/NEW")
+    return cubicPoints(start, [ax + dx * 0.8, ay], [bx, ay + dy * 0.45], end);
+  if (key === "NEW/EXP") {
+    const [wx, wy] = points.get("WTC");
+    // Meet the straight red/green WTC approach tangentially.
+    const run = dx * 0.65;
+    return cubicPoints(
+      start,
+      [ax, ay + dy * 0.62],
+      [bx - run, by - (run * (wy - by)) / (wx - bx)],
+      end,
+    );
+  }
+  return [start, end];
+}
+
+// Around the river crossings, neighboring routes retain distinct, parallel
+// lanes even where their station-to-station edges differ.
+const edgeLaneEnds = {
+  "GRV/NEW": [-2.5, -2.5],
+  "HOB/CHR": [-2.5, -2.5],
+  "HOB/NEW": [2.5, 2.5],
+  "NEW/CHR": [2.5, 2.5],
+  "NEW/EXP": [-2.5, -2.5],
+};
+function lanePoints(points, startOffset, endOffset) {
+  return points.map(([x, y], i) => {
+    const [ax, ay] = points[Math.max(i - 1, 0)],
+      [bx, by] = points[Math.min(i + 1, points.length - 1)];
+    const length = Math.hypot(bx - ax, by - ay);
+    const offset =
+      startOffset + ((endOffset - startOffset) * i) / (points.length - 1);
+    return [
+      x + ((ay - by) * offset) / length,
+      y + ((bx - ax) * offset) / length,
+    ];
+  });
+}
+
+function nearestOnEdge(points, x, y) {
+  let best = { along: 0, distance: Infinity },
+    along = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1],
+      [bx, by] = points[i];
+    const dx = bx - ax,
+      dy = by - ay,
+      length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const t = Math.max(
+      0,
+      Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (length * length)),
+    );
+    const distance = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+    if (distance < best.distance)
+      best = { along: along + t * length, distance };
+    along += length;
+  }
+  return { distance: best.distance, t: best.along / along };
 }
 
 function bindStation(button, { onTap, onHold, onDrag }) {
@@ -181,36 +329,6 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       .map(([code, [ax, ay]]) => [code, Math.hypot(x - ax, y - ay)])
       .sort((a, b) => a[1] - b[1])[0];
     if (nearest[1] <= constants.mapDotHitRadiusPx) return { code: nearest[0] };
-    // Track the lines as well as the station dots. This makes the space between
-    // rows an intentional part of the gesture instead of a cancellation zone.
-    let snap;
-    for (const key of segments.keys()) {
-      const [a, b] = key.split("/");
-      const [ax, ay] = points.get(a),
-        [bx, by] = points.get(b);
-      const dx = bx - ax,
-        dy = by - ay;
-      const t = Math.max(
-        0,
-        Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)),
-      );
-      const distance = Math.hypot(x - ax - t * dx, y - ay - t * dy);
-      const code = t < 0.5 ? a : b;
-      if (
-        distance <= constants.mapRouteSnapDistancePx &&
-        (!snap || distance < snap.distance)
-      )
-        snap = { code, distance };
-    }
-    if (snap) {
-      if (
-        preview.range.includes(snap.code) ||
-        adjacentStations(preview.range.at(-1)).includes(snap.code)
-      )
-        return snap;
-      // Crossing an unrelated line is harmless until a station is reached.
-      return {};
-    }
     const direct = document.elementFromPoint(x, y)?.closest(".map-station");
     if (direct) {
       const label = direct.querySelector(".map-station-name");
@@ -225,6 +343,27 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       )
         return { code: direct.dataset.station };
     }
+    // A curve can pass close to a different station's drag corridor. Advance
+    // only near the actual dot, not at an edge's halfway point.
+    let snap;
+    for (const key of segments.keys()) {
+      const [a, b] = key.split("/");
+      const { distance, t } = nearestOnEdge(mapEdgePoints(key, points), x, y);
+      const code = t < 0.5 ? a : b;
+      const [sx, sy] = points.get(code);
+      if (
+        distance <= constants.mapRouteSnapDistancePx &&
+        Math.hypot(x - sx, y - sy) <= constants.mapRouteSnapStationRadiusPx &&
+        (!snap || distance < snap.distance)
+      )
+        snap = { code, distance };
+    }
+    if (
+      snap &&
+      (preview.range.includes(snap.code) ||
+        adjacentStations(preview.range.at(-1)).includes(snap.code))
+    )
+      return snap;
     return {};
   }
 
@@ -266,14 +405,13 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
 
   // Divide each row at the midpoints between dots so adjoining targets never
   // overlap.
-  const columns = { coast: 50, east: 68, middle: 50, west: 29 };
   for (const [code, row, side] of layout) {
     const x = columns[side];
     const rowColumns = layout
-      .filter(([, r]) => r === row)
+      .filter(([, r]) => Math.abs(r - row) < 1)
       .map(([, , col]) => columns[col]);
     const leftLimit = side === "east" ? x - 12 : 0;
-    const rightLimit = side === "west" || side === "coast" ? x + 12 : 100;
+    const rightLimit = side === "east" || side === "middle" ? 100 : x + 12;
     const left = Math.max(
       leftLimit,
       ...rowColumns.filter((v) => v < x).map((v) => (v + x) / 2),
@@ -285,8 +423,15 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "map-station";
-    button.dataset.side = side;
+    button.dataset.side =
+      side === "grove" ? "west" : side === "terminal" ? "coast" : side;
     button.dataset.station = code;
+    const labelPlacement = {
+      EXP: "below-left",
+      HOB: "above",
+      NEW: "below-right",
+    }[code];
+    if (labelPlacement) button.dataset.label = labelPlacement;
     button.style.setProperty("--row", row);
     button.style.left = left + "%";
     button.style.width = right - left + "%";
@@ -355,18 +500,15 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     );
 
     for (const [key, colors] of segments) {
-      const [[ax, ay], [bx, by]] = key
-        .split("/")
-        .map((code) => points.get(code));
-      const distance = Math.hypot(bx - ax, by - ay);
+      const edge = mapEdgePoints(key, points);
       colors.forEach((color, index) => {
         const offset = (index - (colors.length - 1) / 2) * 5;
-        const dx = ((ay - by) * offset) / distance;
-        const dy = ((bx - ax) * offset) / distance;
+        const [from, to] = edgeLaneEnds[key] ?? [offset, offset];
+        const lane = lanePoints(edge, from, to);
         context.beginPath();
         context.strokeStyle = color;
-        context.moveTo(ax + dx, ay + dy);
-        context.lineTo(bx + dx, by + dy);
+        context.moveTo(...lane[0]);
+        for (const point of lane.slice(1)) context.lineTo(...point);
         context.stroke();
       });
     }
