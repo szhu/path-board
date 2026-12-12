@@ -731,6 +731,30 @@ which is jarring. */
   width: 100%;
   transform: translateX(-50%);
 }
+.map-station[data-label] .map-station-name {
+  position: absolute;
+  width: max-content;
+  padding: 0;
+  pointer-events: auto;
+}
+.map-station[data-label="above"] .map-station-name {
+  top: calc(50% - 19px);
+  left: var(--dot-x);
+  transform: translateX(-50%);
+  text-align: center;
+}
+.map-station[data-label="below-right"] .map-station-name {
+  top: calc(50% + 5px);
+  left: calc(var(--dot-x) + 10px);
+  text-align: left;
+}
+.map-station[data-label="below-left"] .map-station-name {
+  top: calc(50% + 7px);
+  left: calc(var(--dot-x) - 10px);
+  transform: translateX(-100%);
+  text-align: right;
+}
+
 .map-node::after {
   content: "";
   position: absolute;

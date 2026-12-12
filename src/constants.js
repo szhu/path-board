@@ -29,6 +29,9 @@ export const constants = {
   // Maximum distance from a route for snapping to it. Unreviewed; chosen
   // 2026-12.
   mapRouteSnapDistancePx: 19,
+  // Maximum distance from a station dot when snapping along a route.
+  // Unreviewed; chosen 2026-12.
+  mapRouteSnapStationRadiusPx: 28,
   // Duration of the page fade in and out and the station chooser backdrop.
   // Reviewed 2026-12.
   pageFadeMs: 300,
