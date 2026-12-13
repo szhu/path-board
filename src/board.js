@@ -6,10 +6,12 @@ import {
   lineAlertState,
 } from "./alerts.js";
 import { constants } from "./constants.js";
-import { feeds } from "./feeds.js";
+import { countdown, predictionExpiry } from "./countdown.js";
+import { beginFeedRequest, departureRefreshDelay, feeds } from "./feeds.js";
 import { bindPageScroll } from "./page-scroll.js";
 import { fetchViaProxy } from "./proxy.js";
 import {
+  corroboratedLines,
   prepareTimetable,
   supplementDepartures,
   unzipTimetable,
@@ -26,7 +28,12 @@ import {
   terminalsInDirection,
   validStationPath,
 } from "./stations.js";
-import { compareDepartures, matchTrainRows } from "./train-rows.js";
+import {
+  compareDepartures,
+  matchTrainRows,
+  predictionDisclaimer,
+  rowOrderChanged,
+} from "./train-rows.js";
 
 document.documentElement.style.setProperty(
   "--board-animation-duration",
@@ -60,6 +67,7 @@ function alertIcon(state) {
 }
 const refresh = document.querySelector(".refresh");
 const clock = document.querySelector("#clock");
+const predictionNote = document.querySelector("#prediction-note");
 const status = document.querySelector("#feed-status");
 const boardContainer = document.querySelector(".station-boards");
 const boards = new Map();
@@ -75,7 +83,6 @@ const clockFormat = new Intl.DateTimeFormat("en-US", {
 });
 let data;
 let timetable;
-let schedulePending = false;
 let scheduleCheckedAt = 0;
 let lineByColor = new Map();
 let alertLines = new Map();
@@ -105,7 +112,6 @@ function identifyLines(stations) {
 }
 
 let failed = false;
-let loading = false;
 let reloading = false;
 let timeOffset = 0;
 let selection = [];
@@ -434,6 +440,7 @@ function trainRow({
   train,
   minutes,
   departed,
+  unconfirmed,
   alert,
   direction,
   rowKey,
@@ -441,6 +448,7 @@ function trainRow({
 }) {
   const row = element("li", "train");
   row.dataset.rowKey = rowKey;
+  row.toggleAttribute("data-unconfirmed", unconfirmed);
   const filterable = Object.hasOwn(stationNames, train.target);
   const name = element(
     filterable ? "button" : "span",
@@ -485,8 +493,16 @@ function trainRow({
       .querySelector("#scheduled-icon")
       .content.cloneNode(true);
     eta.prepend(icon);
-    eta.title = "Scheduled departure, not a live prediction";
-    eta.setAttribute("aria-label", eta.textContent + ", scheduled departure");
+    const status = unconfirmed
+      ? "Scheduled departure, no corroborating live predictions"
+      : "Scheduled departure, not a live prediction";
+    eta.title = status;
+    eta.setAttribute("aria-label", eta.textContent + ", " + status);
+  } else if (unconfirmed) {
+    eta.setAttribute(
+      "aria-label",
+      eta.textContent + ", outdated live prediction",
+    );
   }
   const markers = routeMarkers(train.color, direction, alert);
   row.append(markers, name, eta);
@@ -506,7 +522,10 @@ function animateRefreshedRows(board, rows, before, oldHeight) {
     if (!row.getClientRects().length) continue;
     const oldTop = before.get(row.dataset.rowKey);
     if (oldTop === undefined)
-      row.animate([{ opacity: 0 }, { opacity: 1 }], rowMotion);
+      row.animate(
+        [{ opacity: 0 }, { opacity: getComputedStyle(row).opacity }],
+        rowMotion,
+      );
     else {
       const offset = oldTop - (row.getBoundingClientRect().top - top);
       if (Math.abs(offset) >= minAnimationMovementPx)
@@ -528,7 +547,8 @@ function animateRefreshedRows(board, rows, before, oldHeight) {
   }
 }
 
-function renderBoard(board, code, now, animateRows) {
+function renderBoard(board, code, now, healthyLines) {
+  let nextChangeAt = Infinity;
   const state = alertStations.get(code) ?? "";
   board.stationBadge.hidden = !state;
   if (board.stationBadge.dataset.state !== state) {
@@ -539,31 +559,51 @@ function renderBoard(board, code, now, animateRows) {
   const live = (station?.departures ?? []).filter(
     (train) => !destinationFilter || matchesFilter(train.target),
   );
-  const scheduled = upcomingScheduled(timetable, code, now).filter(
-    (train) => !destinationFilter || matchesFilter(train.target),
-  );
-  const trains = supplementDepartures(live, scheduled, (train) =>
-    lineByColor.get(train.color),
-  ).map((train) => {
-    const line = train.line ?? lineByColor.get(train.color);
+  // Include recently elapsed timetable entries for matching, not display. A
+  // live prediction just before now can still match one of these trips.
+  const scheduled = upcomingScheduled(
+    timetable,
+    code,
+    now,
+    now - 2 * constants.scheduleMatchMs,
+  ).filter((train) => !destinationFilter || matchesFilter(train.target));
+  const merged = supplementDepartures(
+    live,
+    scheduled,
+    (train) => lineByColor.get(train.color),
+    now,
+  ).map((train) => ({
+    ...train,
+    line: train.line ?? lineByColor.get(train.color),
+  }));
+  const previous = board.departures ?? [];
+  const mergedSignature = JSON.stringify(merged);
+  if (board.mergedSignature !== mergedSignature) {
+    board.departures = matchTrainRows(previous, merged);
+    board.mergedSignature = mergedSignature;
+  }
+  const trains = board.departures.map((train) => {
+    const line = train.line;
     const alertState = lineAlertState(line, alertLines);
+    const { minutes, departed, nextChange } = countdown(train, now);
+    nextChangeAt = Math.min(nextChangeAt, nextChange);
     return {
       alert: alertState ? { line, state: alertState } : undefined,
       // Preserve: Keep rows getting aged out but show that they are getting
       // aged out by saying Left or Departed.
-      departed: train.expiresAt !== null && train.expiresAt < now,
+      departed,
       direction: departureDirection(
         code,
         train.target,
         lines.find((item) => item.code === line)?.stops,
       ),
-      minutes:
-        train.arrivesAt === null
-          ? null
-          : Math.max(0, Math.round((train.arrivesAt - now) / 60_000)),
+      minutes,
       rowKey: String(train.rowKey),
       station: code,
       train,
+      unconfirmed: train.scheduled
+        ? !healthyLines.has(line)
+        : now >= predictionExpiry(train),
     };
   });
   let notice = "";
@@ -585,7 +625,12 @@ function renderBoard(board, code, now, animateRows) {
     notice,
   ]);
   if (board.signature !== signature) {
-    const animate = animateRows && board.station === code;
+    const animate =
+      board.station === code &&
+      !document.hidden &&
+      !reducedMotion.matches &&
+      !document.activeViewTransition &&
+      rowOrderChanged(previous, board.departures);
     const oldHeight = animate ? board.unit.getBoundingClientRect().height : 0;
     const before = new Map();
     if (animate) {
@@ -613,13 +658,51 @@ function renderBoard(board, code, now, animateRows) {
     board.empty.textContent = notice;
     if (animate) animateRefreshedRows(board, rows, before, oldHeight);
   }
+  return { nextChangeAt, rows: trains };
 }
 
-function render(animateRows = false) {
+let countdownTimer;
+let departuresTimer;
+
+function stopUpdateTimers() {
+  clearTimeout(countdownTimer);
+  clearTimeout(departuresTimer);
+}
+
+function scheduleDepartureRefresh() {
+  clearTimeout(departuresTimer);
+  if (!document.hidden && !reloading)
+    departuresTimer = setTimeout(
+      loadDepartures,
+      departureRefreshDelay(Date.now() + timeOffset),
+    );
+}
+
+function render() {
   if (reloading) return;
   const now = Date.now() + timeOffset;
-  for (const code of selection)
-    renderBoard(boards.get(code), code, now, animateRows);
+  const healthyLines = corroboratedLines(
+    data?.stations,
+    timetable,
+    (train) => lineByColor.get(train.color),
+    now,
+  );
+  const displayed = selection.map((code) =>
+    renderBoard(boards.get(code), code, now, healthyLines),
+  );
+  const note = predictionDisclaimer(displayed.flatMap((board) => board.rows));
+  if (predictionNote.textContent !== note) predictionNote.textContent = note;
+  predictionNote.hidden = !note;
+  const nextChange = Math.min(
+    ...healthyLines.values(),
+    ...displayed.map((board) => board.nextChangeAt),
+  );
+  clearTimeout(countdownTimer);
+  if (!document.hidden && Number.isFinite(nextChange))
+    countdownTimer = setTimeout(
+      render,
+      Math.max(0, nextChange - (Date.now() + timeOffset)),
+    );
   // Preserve: Omit the time when we couldn’t refresh so that the layout
   // definitely accommodates it.
   clock.hidden = failed || !data;
@@ -648,20 +731,19 @@ function parseTrain(message) {
           .map((part) => "#" + part.trim())
           .join(",")
       : null;
-  const hasEta =
-    seconds >= 0 && Number.isFinite(updated + (seconds + 25) * 1000);
+  const hasEta = seconds >= 0 && Number.isFinite(updated + seconds * 1000);
   return {
     arrivesAt: hasEta ? updated + seconds * 1000 : null,
     color,
-    expiresAt: hasEta ? updated + Math.max(65, seconds + 25) * 1000 : null,
     name,
     target: typeof target === "string" ? target : null,
+    updatedAt: Number.isFinite(updated) ? updated : null,
   };
 }
 
 // Preserve: Always show all matching entries, and if anything is unusable show
 // a - or ? and sort it last. If it's unusable to the point of not even knowing
-// what station it goes under, then omit it. No freshness cutoff.
+// what station it goes under, then omit it. No freshness cutoff at ingestion.
 function parseDepartures(feed, checkedAt) {
   if (!Array.isArray(feed?.results)) throw new Error("Invalid PATH response");
   const stations = Object.create(null);
@@ -682,60 +764,56 @@ function parseDepartures(feed, checkedAt) {
   return { checkedAt, stations };
 }
 
-async function loadSchedule() {
+async function loadSchedule(kind = "auto") {
   if (
-    schedulePending ||
     document.hidden ||
     reloading ||
     Date.now() - scheduleCheckedAt < constants.scheduleRefreshMs
   )
     return;
-  schedulePending = true;
+  const request = beginFeedRequest(feeds.schedule, kind);
+  const { signal } = request;
   try {
     const response = await fetchViaProxy(feeds.schedule, {
       headers: { Accept: "application/zip" },
-      signal: AbortSignal.timeout(12000),
+      signal,
     });
     if (!response.ok) throw Error("Timetable unavailable");
-    timetable = prepareTimetable(
-      await unzipTimetable(await response.arrayBuffer()),
-    );
+    const tables = await unzipTimetable(await response.arrayBuffer());
+    signal.throwIfAborted();
+    const next = prepareTimetable(tables);
+    if (!request.finish(true)) return;
+    timetable = next;
     scheduleCheckedAt = Date.now();
-    render(Boolean(data) && !reducedMotion.matches);
+    render();
   } catch (error) {
-    console.warn("Could not load PATH timetable:", error.message);
-  } finally {
-    schedulePending = false;
+    if (request.finish(false))
+      console.warn("Could not load PATH timetable:", error.message);
   }
 }
 
-async function loadDepartures() {
-  if (loading || reloading || document.hidden) return;
-  loading = true;
+async function loadDepartures(kind = "auto") {
+  if (reloading || document.hidden) return;
+  const request = beginFeedRequest(feeds.departures, kind);
+  const { signal } = request;
+  scheduleDepartureRefresh();
   refresh.setAttribute("aria-busy", "true");
-  let animateRows = false;
+  let success = false;
   try {
     const response = await fetchViaProxy(feeds.departures, {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(10_000),
+      signal,
     });
     if (!response.ok) throw new Error("Feed unavailable");
     const serverTime = Date.parse(response.headers.get("Date"));
-    if (Number.isFinite(serverTime)) timeOffset = serverTime - Date.now();
+    const receivedAt = Date.now();
     const feed = await response.json();
-    const next = parseDepartures(feed, Date.now() + timeOffset);
-    const recent = data && next.checkedAt - data.checkedAt <= 90_000;
-    for (const [code, station] of Object.entries(next.stations)) {
-      station.departures = matchTrainRows(
-        recent ? (data.stations[code]?.departures ?? []) : [],
-        station.departures,
-      );
-    }
-    animateRows =
-      Boolean(data) &&
-      !document.hidden &&
-      !reducedMotion.matches &&
-      !document.activeViewTransition;
+    signal.throwIfAborted();
+    const offset = Number.isFinite(serverTime)
+      ? serverTime - receivedAt
+      : timeOffset;
+    const next = parseDepartures(feed, Date.now() + offset);
+    timeOffset = offset;
     data = next;
     lineByColor = identifyLines(data.stations);
     for (const line of lines) {
@@ -751,13 +829,16 @@ async function loadDepartures() {
     // the current time.
     clock.textContent = clockFormat.format(data.checkedAt) + " ET";
     clock.dateTime = new Date(data.checkedAt).toISOString();
-    failed = false;
+    success = true;
   } catch {
-    failed = true;
+    // Publish a failure only if neither request succeeded or is still pending.
   } finally {
-    loading = false;
-    if (!reloading) refresh.removeAttribute("aria-busy");
-    render(animateRows);
+    if (request.finish(success)) {
+      failed = !success;
+      scheduleDepartureRefresh();
+      if (!reloading) refresh.removeAttribute("aria-busy");
+      render();
+    }
   }
 }
 
@@ -768,7 +849,6 @@ const alertsCaution = document.querySelector("#alerts-caution");
 const alertsPanel = document.querySelector("#alerts-panel");
 const alertsInfo = document.querySelector("#alerts-info");
 const alertsList = document.querySelector("#alerts-list");
-let alertsPending = false;
 let alertSignature;
 let alertsCheckedAt;
 
@@ -780,7 +860,7 @@ function setAlertsOpen(open) {
     (!alertsCheckedAt ||
       Date.now() - alertsCheckedAt >= constants.alertsRefreshMs)
   )
-    loadAlerts();
+    loadAlerts("manual");
 }
 
 alertsToggle.addEventListener("click", () => setAlertsOpen(alertsPanel.inert));
@@ -878,18 +958,22 @@ function alertEvent(event) {
   return item;
 }
 
-async function loadAlerts() {
-  if (alertsPending || document.hidden || reloading) return;
-  alertsPending = true;
+async function loadAlerts(kind = "auto") {
+  if (document.hidden || reloading) return;
+  const request = beginFeedRequest(feeds.alerts, kind);
+  const { signal } = request;
   try {
     const response = await fetchViaProxy(feeds.alerts, {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(10_000),
+      signal,
     });
     if (!response.ok) throw new Error("Alerts unavailable");
     // Preserve: As for filtering, I just want to display what they display on
     // the website.
-    const events = groupAlerts(await response.json());
+    const rows = await response.json();
+    signal.throwIfAborted();
+    const events = groupAlerts(rows);
+    if (!request.finish(true)) return;
     const signature = JSON.stringify(events);
     if (signature !== alertSignature) {
       const targets = alertTargets(events);
@@ -910,14 +994,13 @@ async function loadAlerts() {
     alertsInfo.hidden = events.length > 0;
     alertsInfo.textContent = events.length ? "" : "No notices from PATH.";
   } catch {
+    if (!request.finish(false)) return;
     alertsLabel.textContent = "Service alerts";
     alertsInfo.hidden = false;
     alertsInfo.textContent = alertSignature
       ? "Update unavailable. Showing the last received notices."
       : "Service alerts are unavailable.";
     alertsCheckedAt = undefined;
-  } finally {
-    alertsPending = false;
   }
 }
 
@@ -959,9 +1042,9 @@ function bindRefresh() {
   refresh.addEventListener("click", (event) => {
     if (reloading || (suppressClick && (event.detail || event.pointerType)))
       return;
-    loadDepartures();
-    loadAlerts();
-    loadSchedule();
+    loadDepartures("manual");
+    loadAlerts("manual");
+    loadSchedule("manual");
   });
 }
 
@@ -1037,7 +1120,8 @@ window.addEventListener("focus", resampleStatusBar);
 window.addEventListener("pageshow", resampleStatusBar);
 bindRefresh();
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
+  if (document.hidden) stopUpdateTimers();
+  else {
     resampleStatusBar();
     render();
     loadDepartures();
@@ -1056,7 +1140,3 @@ setInterval(loadAlerts, constants.alertsRefreshMs);
 loadDepartures();
 loadSchedule();
 setInterval(loadSchedule, constants.scheduleCheckMs);
-setInterval(loadDepartures, constants.departuresRefreshMs);
-setInterval(() => {
-  if (!document.hidden) render();
-}, 5000);
