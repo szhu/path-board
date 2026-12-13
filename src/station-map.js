@@ -155,89 +155,59 @@ function lanePoints(points, startOffset, endOffset) {
   });
 }
 
-function nearestOnEdge(points, x, y) {
-  let best = { along: 0, distance: Infinity },
-    along = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [ax, ay] = points[i - 1],
-      [bx, by] = points[i];
-    const dx = bx - ax,
-      dy = by - ay,
-      length = Math.hypot(dx, dy);
-    if (!length) continue;
-    const t = Math.max(
-      0,
-      Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (length * length)),
-    );
-    const distance = Math.hypot(x - ax - t * dx, y - ay - t * dy);
-    if (distance < best.distance)
-      best = { along: along + t * length, distance };
-    along += length;
-  }
-  return { distance: best.distance, t: best.along / along };
+function distanceToBox(x, y, { left, right, top, bottom }) {
+  return Math.hypot(
+    Math.max(left - x, 0, x - right),
+    Math.max(top - y, 0, y - bottom),
+  );
 }
 
-function bindStation(button, { onTap, onHold, onDrag }) {
-  let press;
-  let suppressClick = false;
+// Preserve: Directly inside the bounding box of the visible markup counts. If
+// within 30px, is it more than twice as close to the closest bounding box of
+// the selected one versus the second closest one?
+export function stationHitAt(x, y, markup) {
+  const [closest, second] = [...markup]
+    .map(([code, boxes]) => ({
+      code,
+      distance: Math.min(...boxes.map((box) => distanceToBox(x, y, box))),
+    }))
+    .sort((a, b) => a.distance - b.distance);
+  if (
+    closest &&
+    closest.distance <= constants.mapHitRadiusPx &&
+    closest.distance * constants.mapHitDistanceRatio <
+      (second?.distance ?? Infinity)
+  )
+    return closest.code;
+}
 
-  function moved(event) {
-    return (
-      Math.hypot(event.clientX - press.x, event.clientY - press.y) >
-      constants.dragThresholdPx
-    );
-  }
+export function bindStationGesture(diagram, onGesture) {
+  let pointerId;
 
-  function finish(event) {
-    if (press?.id !== event.pointerId) return;
-    const released = event.type === "pointerup";
-    const dragged = press.moved || (released && moved(event));
-    const held =
-      released &&
-      !dragged &&
-      event.timeStamp - press.startedAt >= constants.stationHoldMs;
-    suppressClick = dragged || held || !released;
-    press = undefined;
-    onDrag(event, released && dragged ? "drop" : "end");
-    if (held) onHold();
-  }
-
-  button.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary) return;
-    suppressClick = false;
-    press = {
-      id: event.pointerId,
-      moved: false,
-      startedAt: event.timeStamp,
-      x: event.clientX,
-      y: event.clientY,
-    };
-    button.setPointerCapture(event.pointerId);
-    onDrag(event, "start");
-  });
-  button.addEventListener("pointermove", (event) => {
-    if (press?.id !== event.pointerId) return;
-    press.moved ||= moved(event);
-    if (press.moved) {
-      onDrag(event, "move");
-    }
-  });
-
-  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    button.addEventListener(type, finish);
-  }
-  button.addEventListener("contextmenu", (event) => event.preventDefault());
-  button.addEventListener("click", (event) => {
-    if (suppressClick && (event.detail || event.pointerType)) {
-      suppressClick = false;
+  diagram.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary || pointerId !== undefined)
       return;
-    }
-    onTap();
+    if (!onGesture(event, "start")) return;
+    pointerId = event.pointerId;
+    diagram.setPointerCapture(pointerId);
   });
+  diagram.addEventListener("pointermove", (event) => {
+    if (pointerId === event.pointerId) onGesture(event, "move");
+  });
+  function finish(event) {
+    if (pointerId !== event.pointerId) return;
+    pointerId = undefined;
+    onGesture(event, event.type === "pointerup" ? "drop" : "end");
+  }
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    diagram.addEventListener(type, finish);
+  }
+  diagram.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
 export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   const dialog = document.querySelector("#station-map");
+  const main = document.querySelector("main");
   const diagram = document.querySelector("#map-diagram");
   const canvas = diagram.querySelector("canvas");
   const status = document.querySelector("#map-status");
@@ -259,25 +229,32 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   let selection = [];
   let preview;
   let pressedBackdrop = false;
-
-  function outside(event) {
-    if (event.target !== dialog) return false;
-    const { left, top, right, bottom } = dialog.getBoundingClientRect();
-    return (
-      event.clientX < left ||
-      event.clientX >= right ||
-      event.clientY < top ||
-      event.clientY >= bottom
-    );
-  }
+  let returnFocus;
 
   // Preserve: Allow me to tap outside the map selector to close.
-  dialog.addEventListener("pointerdown", (event) => {
-    pressedBackdrop = outside(event);
-  });
-  dialog.addEventListener("click", (event) => {
-    if (pressedBackdrop && outside(event)) dialog.close();
-    pressedBackdrop = false;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      pressedBackdrop = dialog.open && !dialog.contains(event.target);
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (pressedBackdrop && dialog.open && !dialog.contains(event.target)) {
+        event.preventDefault();
+        dialog.close();
+      }
+      pressedBackdrop = false;
+    },
+    true,
+  );
+  document.addEventListener("keydown", (event) => {
+    if (dialog.open && event.key === "Escape") {
+      event.preventDefault();
+      dialog.close();
+    }
   });
 
   function renderSelection() {
@@ -319,60 +296,27 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     const area = diagram.getBoundingClientRect();
     if (x < area.left || x > area.right || y < area.top || y > area.bottom)
       return { outside: true };
-    const points = new Map(
-      [...buttons].map(([code, { dot }]) => {
-        const r = dot.getBoundingClientRect();
-        return [code, [r.left + r.width / 2, r.top + r.height / 2]];
+    const markup = new Map(
+      [...buttons].map(([code, { dot, label }]) => {
+        const text = document.createRange();
+        text.selectNodeContents(label);
+        return [
+          code,
+          [dot.getBoundingClientRect(), text.getBoundingClientRect()],
+        ];
       }),
     );
-    const nearest = [...points]
-      .map(([code, [ax, ay]]) => [code, Math.hypot(x - ax, y - ay)])
-      .sort((a, b) => a[1] - b[1])[0];
-    if (nearest[1] <= constants.mapDotHitRadiusPx) return { code: nearest[0] };
-    const direct = document.elementFromPoint(x, y)?.closest(".map-station");
-    if (direct) {
-      const label = direct.querySelector(".map-station-name");
-      const text = document.createRange();
-      text.selectNodeContents(label);
-      const rect = text.getBoundingClientRect();
-      if (
-        x >= rect.left - constants.mapLabelHitPaddingPx &&
-        x <= rect.right + constants.mapLabelHitPaddingPx &&
-        y >= rect.top - constants.mapLabelHitPaddingPx &&
-        y <= rect.bottom + constants.mapLabelHitPaddingPx
-      )
-        return { code: direct.dataset.station };
-    }
-    // A curve can pass close to a different station's drag corridor. Advance
-    // only near the actual dot, not at an edge's halfway point.
-    let snap;
-    for (const key of segments.keys()) {
-      const [a, b] = key.split("/");
-      const { distance, t } = nearestOnEdge(mapEdgePoints(key, points), x, y);
-      const code = t < 0.5 ? a : b;
-      const [sx, sy] = points.get(code);
-      if (
-        distance <= constants.mapRouteSnapDistancePx &&
-        Math.hypot(x - sx, y - sy) <= constants.mapRouteSnapStationRadiusPx &&
-        (!snap || distance < snap.distance)
-      )
-        snap = { code, distance };
-    }
-    if (
-      snap &&
-      (preview.range.includes(snap.code) ||
-        adjacentStations(preview.range.at(-1)).includes(snap.code))
-    )
-      return snap;
-    return {};
+    return { code: stationHitAt(x, y, markup) };
   }
 
-  function handleDrag(origin, event, phase) {
+  function handleDrag(event, phase) {
     if (!dialog.open) return;
     if (phase === "start") {
-      preview = { cancel: false, contact: origin, range: [origin] };
+      const { code } = targetAt(event);
+      if (!code) return false;
+      preview = { cancel: false, contact: code, range: [code] };
       renderSelection();
-      return;
+      return true;
     }
     if (!preview) return;
     if (phase === "end") {
@@ -392,16 +336,22 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     if (phase === "drop") {
       const range = preview.range;
       const commit = !preview.cancel;
-      clearDrag();
       if (commit) {
         // Preserve: Drag and let go needs to close the selector!
+        renderSelection();
         dialog.close();
         onDrop(range);
-      }
+      } else clearDrag();
     } else renderSelection();
   }
 
-  dialog.addEventListener("close", clearDrag);
+  bindStationGesture(diagram, handleDrag);
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    dialog.inert = true;
+    main.inert = false;
+    returnFocus?.focus({ preventScroll: true });
+  });
 
   // Divide each row at the midpoints between dots so adjoining targets never
   // overlap.
@@ -447,19 +397,12 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     label.textContent = stationNames[code];
     button.append(dot, label);
 
-    bindStation(button, {
-      onDrag: (event, phase) => handleDrag(code, event, phase),
-      onHold() {
-        if (adjacentStations(selection[0]).includes(code)) onNeighbor(code);
-        else {
-          onStation(code);
-          dialog.close();
-        }
-      },
-      onTap() {
-        onStation(code);
-        dialog.close();
-      },
+    // Pointer gestures are handled on the diagram; keyboard activation stays on
+    // each button.
+    button.addEventListener("click", (event) => {
+      if (event.detail || event.pointerType) return;
+      dialog.close();
+      onStation(code);
     });
     button.addEventListener("keydown", (event) => {
       if (
@@ -472,7 +415,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       if (!event.repeat) onNeighbor(code);
     });
     diagram.append(button);
-    buttons.set(code, { button, dot });
+    buttons.set(code, { button, dot, label });
   }
 
   function draw() {
@@ -517,7 +460,13 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   new ResizeObserver(draw).observe(diagram);
   return {
     open() {
-      dialog.showModal();
+      if (dialog.open) return;
+      clearDrag();
+      returnFocus = document.activeElement;
+      dialog.inert = false;
+      // Keep iOS status bar sampling outside the browser's modal top layer.
+      dialog.show();
+      main.inert = true;
       draw();
     },
     update(codes) {

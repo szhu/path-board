@@ -139,8 +139,8 @@ body {
 :root[data-ios-standalone] .status-bar-color[data-resample] {
   block-size: 14px;
 }
-/* The page tint sits below the sampling surface so each gets the shade once. */
-:root[data-ios-standalone] body::before {
+/* The page tint is independent of the dialog and status bar. */
+body::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -150,23 +150,16 @@ body {
   transition: opacity var(--page-fade-duration) ease-out;
   pointer-events: none;
 }
-/* Preserve: Have the status bar match color when the station chooser
-is open. */
-:root[data-ios-standalone]:is([data-map-opening], :has(#station-map[open]))
-  .status-bar-color {
+/* Preserve: Have the status bar match color when the station chooser is open. */
+:root[data-ios-standalone]:has(#station-map[open]) .status-bar-color {
   --shade-progress: 100%;
 }
-:root[data-ios-standalone]:is([data-map-opening], :has(#station-map[open]))
-  body::before {
+body:has(#station-map[open])::before {
   opacity: 1;
-}
-:root[data-ios-standalone] #station-map[open]::backdrop {
-  background: transparent;
-  transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-ios-standalone] .status-bar-color,
-  :root[data-ios-standalone] body::before {
+  body::before {
     transition: none;
   }
 }
@@ -452,9 +445,6 @@ button.destination {
   border: 0;
   border-radius: 3px;
 }
-.ticker {
-  view-transition-name: board-footer;
-}
 #alerts-panel {
   view-transition-name: board-alerts;
 }
@@ -608,6 +598,13 @@ button.destination {
   position: relative;
 }
 #station-map {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
   width: min(calc(100% - 16px), 480px);
   max-width: none;
   overflow-x: hidden;
@@ -621,21 +618,19 @@ button.destination {
   background: var(--map-paper);
   color: var(--ink);
 }
-#station-map::backdrop {
-  --shade-progress: 100%;
-  background: color-mix(
-    in srgb,
-    transparent,
-    var(--map-shade) var(--shade-progress)
-  );
+#station-map[open] {
+  opacity: 1;
+  pointer-events: auto;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #station-map::backdrop {
-    transition: --shade-progress var(--page-fade-duration) ease-out;
+  #station-map {
+    transition:
+      opacity var(--interaction-feedback-duration) ease-out,
+      display var(--interaction-feedback-duration) allow-discrete;
   }
   @starting-style {
-    #station-map[open]::backdrop {
-      --shade-progress: 0%;
+    #station-map[open] {
+      opacity: 0;
     }
   }
 }
@@ -693,6 +688,7 @@ body:has(#station-map[open]) {
   --row-height: clamp(34px, calc((100dvh - 130px) / 8), 56px);
   position: relative;
   height: calc(8 * var(--row-height));
+  touch-action: none;
   overflow: clip;
   margin-inline: 6px;
 }
@@ -716,7 +712,6 @@ body:has(#station-map[open]) {
   font-weight: 650;
   line-height: 1.1;
   -webkit-touch-callout: none;
-  touch-action: none;
 }
 /* Preserve: The dot color shouldn't change; it should be owned by the map. */
 .map-node {
@@ -827,11 +822,6 @@ which is jarring. */
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-@media (max-height: 500px) {
-  .map-regions {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -948,7 +938,7 @@ button,
     var(--active) var(--press-progress)
   );
   transition:
-    --press-progress 100ms ease-out,
+    --press-progress var(--interaction-feedback-duration) ease-out,
     opacity var(--interaction-feedback-duration) ease-out;
 }
 button:active,
