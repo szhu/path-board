@@ -143,6 +143,12 @@ test("unusable departure entries stay visible after valid rows", async (t) => {
     message("Invalid color", 90, "garbage"),
     message("Valid prediction", 120),
     null,
+    message(
+      "Expired departure",
+      0,
+      "D93A30",
+      new Date(+initialTime - 301_000).toISOString(),
+    ),
   ];
   const { page } = await openBoard(t, {
     results: [station("GRV", messages)],
@@ -159,4 +165,5 @@ test("unusable departure entries stay visible after valid rows", async (t) => {
   ]);
   assert.equal(await rows.nth(2).locator(".eta").textContent(), "?");
   assert.equal(await rows.nth(4).locator(".eta").textContent(), "?");
+  assert.equal(await rows.first().getAttribute("data-unconfirmed"), "");
 });

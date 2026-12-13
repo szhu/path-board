@@ -7,11 +7,11 @@ export const constants = {
   // Reviewed 2026-12.
   alertsRefreshMs: 60_000,
   // Maximum difference in predicted departure times when matching displayed
-  // rows. Reviewed 2026-12.
+  // rows without a shared timetable trip ID. Reviewed 2026-12.
   arrivalMatchToleranceMs: 60_000,
   // Duration of departure board and train row transitions. Reviewed 2026-12.
   boardAnimationMs: 300,
-  // Interval between live departure refreshes. Reviewed 2026-12.
+  // Interval between clock-aligned live departure refreshes. Reviewed 2026-12.
   departuresRefreshMs: 20_000,
   // Pointer movement that changes a press into a drag. Unreviewed; chosen
   // 2026-12.
@@ -35,6 +35,9 @@ export const constants = {
   // Duration of the page fade in and out and the station chooser backdrop.
   // Reviewed 2026-12.
   pageFadeMs: 300,
+  // Relevance period after a prediction update or predicted departure. Reviewed
+  // 2026-12.
+  predictionRelevanceMs: 5 * 60_000,
   // Maximum duration of a same-origin proxy upstream request. Reviewed 2026-12.
   proxyRequestTimeoutMs: 60_000,
   // How often to check whether the timetable needs to be refreshed. Reviewed
@@ -43,6 +46,9 @@ export const constants = {
   // Requested minimum number of rows when scheduled departures are available.
   // Reviewed 2026-12.
   scheduledRowMinimum: 4,
+  // Maximum matching window around a scheduled departure, also bounded by
+  // neighboring trip midpoints. Reviewed 2026-12.
+  scheduleMatchMs: 30 * 60_000,
   // How long to keep a successfully loaded timetable before refreshing it.
   // Reviewed 2026-12.
   scheduleRefreshMs: 60 * 60_000,

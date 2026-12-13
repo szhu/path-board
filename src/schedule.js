@@ -1,4 +1,5 @@
 import { constants } from "./constants.js";
+import { departedExpiry, predictionExpiry } from "./countdown.js";
 import { lines, stationNames } from "./stations.js";
 import { compareDepartures } from "./train-rows.js";
 
@@ -263,32 +264,105 @@ function active(timetable, service, date) {
   );
 }
 
-export function upcomingScheduled(timetable, station, now) {
+export function upcomingScheduled(timetable, station, now, from = now) {
   if (!timetable) return [];
   const rows = timetable.departures.get(station) ?? [];
   const out = [];
   for (const date of serviceDates(now))
     for (const row of rows) {
       const arrivesAt = date.start + row.offset;
-      if (
-        arrivesAt < now ||
-        arrivesAt > now + 24 * 3600000 ||
-        !active(timetable, row.service, date)
-      )
-        continue;
+      if (arrivesAt < from || !active(timetable, row.service, date)) continue;
       out.push({
         arrivesAt,
         color: row.color,
-        expiresAt: null,
         line: row.line,
         name: row.name,
-        rowKey: "scheduled:" + date.key + ":" + row.trip + ":" + row.sequence,
         scheduled: true,
         target: row.target,
+        tripId: date.key + ":" + row.trip + ":" + row.sequence,
       });
     }
   return out.sort((a, b) => a.arrivesAt - b.arrivesAt);
 }
+
+function matchScheduledDepartures(live, scheduled, routeOf) {
+  // A prediction belongs to its nearest compatible scheduled trip, within the
+  // cap. The midpoint between two trips separates their matching windows.
+  const matched = new Set();
+  const matches = new Map();
+  for (const train of live) {
+    if (!Number.isFinite(train.arrivesAt)) continue;
+    const route = routeOf(train);
+    let nearest;
+    let distance = Infinity;
+    for (const candidate of scheduled) {
+      if (
+        train.target !== candidate.target ||
+        (route && route !== candidate.line)
+      )
+        continue;
+      const difference = Math.abs(train.arrivesAt - candidate.arrivesAt);
+      if (
+        difference < distance ||
+        (difference === distance &&
+          matched.has(nearest) &&
+          !matched.has(candidate))
+      ) {
+        nearest = candidate;
+        distance = difference;
+      }
+    }
+    if (distance <= constants.scheduleMatchMs) {
+      matched.add(nearest);
+      matches.set(train, nearest);
+    }
+  }
+
+  return matches;
+}
+
+function corroborationExpiry(train) {
+  return Math.min(departedExpiry(train), predictionExpiry(train));
+}
+
+// Preserve: The simplest way is per line: did any upcoming or recent train on
+// this line get matched to the timetable?
+export function corroboratedLines(stations, timetable, routeOf, now) {
+  const healthyUntil = new Map();
+  if (!timetable) return healthyUntil;
+  for (const [code, station] of Object.entries(stations ?? {})) {
+    const live = station.departures.filter(
+      (train) =>
+        routeOf(train) &&
+        Number.isFinite(train.updatedAt) &&
+        now < corroborationExpiry(train),
+    );
+    if (!live.length) continue;
+    const scheduled = upcomingScheduled(
+      timetable,
+      code,
+      now,
+      now - 2 * constants.scheduleMatchMs,
+    );
+    for (const [train, candidate] of matchScheduledDepartures(
+      live,
+      scheduled,
+      routeOf,
+    )) {
+      healthyUntil.set(
+        candidate.line,
+        Math.max(
+          healthyUntil.get(candidate.line) ?? -Infinity,
+          corroborationExpiry(train),
+        ),
+      );
+    }
+  }
+  return healthyUntil;
+}
+
+// Expired live predictions stay eligible for timetable matching but are not
+// displayed.
 
 // Preserve: Bring in scheduled departures when they differ meaningfully from
 // the live ones. Fill up until 4 per station.
@@ -296,24 +370,20 @@ export function supplementDepartures(
   live,
   scheduled,
   routeOf,
+  now,
   limit = constants.scheduledRowMinimum,
 ) {
-  const count = Math.max(0, limit - live.length);
-  if (!count) return live;
-  const tolerance = 3 * 60000;
+  const visible = live.filter((train) => now < departedExpiry(train));
+  const count = Math.max(0, limit - visible.length);
+  if (!count) return visible;
+
+  const matched = new Set(
+    matchScheduledDepartures(live, scheduled, routeOf).values(),
+  );
   const extras = scheduled
     .filter(
-      (candidate) =>
-        !live.some((train) => {
-          const route = routeOf(train);
-          return (
-            train.target === candidate.target &&
-            (!route || route === candidate.line) &&
-            (train.arrivesAt === null ||
-              Math.abs(train.arrivesAt - candidate.arrivesAt) <= tolerance)
-          );
-        }),
+      (candidate) => candidate.arrivesAt >= now && !matched.has(candidate),
     )
     .slice(0, count);
-  return [...live, ...extras].sort(compareDepartures);
+  return [...visible, ...extras].sort(compareDepartures);
 }
