@@ -849,9 +849,11 @@ their own :active state that is darkened. */
 }
 .shell {
   opacity: 0;
+  visibility: hidden;
 }
 .ready .shell {
   opacity: 1;
+  visibility: visible;
   animation: board-in var(--page-fade-duration) ease-out;
 }
 @keyframes board-in {
@@ -952,6 +954,12 @@ button,
 button:active,
 .alerts-content a:active {
   --press-progress: 100%;
+}
+.refresh[data-pointer-press="inside"] {
+  --press-progress: 100%;
+}
+.refresh[data-pointer-press="outside"] {
+  --press-progress: 0%;
 }
 .map-station:active {
   --press-progress: 0%;

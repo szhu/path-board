@@ -13,9 +13,12 @@ export const constants = {
   boardAnimationMs: 300,
   // Interval between clock-aligned live departure refreshes. Reviewed 2026-12.
   departuresRefreshMs: 20_000,
-  // Pointer movement that changes a press into a drag. Unreviewed; chosen
+  // Pointer movement that changes a map press into a drag. Unreviewed; chosen
   // 2026-12.
   dragThresholdPx: 9,
+  // Maximum time to wait for initial data before revealing the app. Reviewed
+  // 2026-12.
+  initialDataWaitMs: 500,
   // Duration of feedback transitions directly following user input. Reviewed
   // 2026-12.
   interactionFeedbackMs: 150,
@@ -32,8 +35,7 @@ export const constants = {
   // Maximum distance from a station dot when snapping along a route.
   // Unreviewed; chosen 2026-12.
   mapRouteSnapStationRadiusPx: 28,
-  // Duration of the page fade in and out and the station chooser backdrop.
-  // Reviewed 2026-12.
+  // Duration of the page fade in and out. Reviewed 2026-12.
   pageFadeMs: 300,
   // Relevance period after a prediction update or predicted departure. Reviewed
   // 2026-12.

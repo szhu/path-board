@@ -7,9 +7,15 @@ import {
 } from "./alerts.js";
 import { constants } from "./constants.js";
 import { countdown, predictionExpiry } from "./countdown.js";
-import { beginFeedRequest, departureRefreshDelay, feeds } from "./feeds.js";
+import {
+  beginFeedRequest,
+  departureRefreshDelay,
+  feeds,
+  waitForInitialData,
+} from "./feeds.js";
 import { bindPageScroll } from "./page-scroll.js";
 import { fetchViaProxy } from "./proxy.js";
+import { bindRefreshPress } from "./refresh-press.js";
 import {
   corroboratedLines,
   prepareTimetable,
@@ -630,6 +636,7 @@ function renderBoard(board, code, now, healthyLines) {
   if (board.signature !== signature) {
     const animate =
       board.station === code &&
+      document.documentElement.classList.contains("ready") &&
       !document.hidden &&
       !reducedMotion.matches &&
       !document.activeViewTransition &&
@@ -1008,46 +1015,14 @@ async function loadAlerts(kind = "auto") {
 }
 
 function bindRefresh() {
-  let press;
-  let suppressClick = false;
-
-  function endPress(event) {
-    if (event.pointerId !== press?.id) return;
-    clearTimeout(press.timer);
-    press = undefined;
-  }
-
-  refresh.addEventListener("pointerdown", (event) => {
-    if (reloading || !event.isPrimary || event.button !== 0) return;
-    suppressClick = false;
-    refresh.setPointerCapture(event.pointerId);
-    press = {
-      id: event.pointerId,
-      timer: setTimeout(reloadPage, constants.longPressMs),
-      x: event.clientX,
-      y: event.clientY,
-    };
-  });
-  refresh.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== press?.id) return;
-    if (
-      Math.hypot(event.clientX - press.x, event.clientY - press.y) <=
-      constants.dragThresholdPx
-    )
-      return;
-    suppressClick = true;
-    endPress(event);
-  });
-  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    refresh.addEventListener(event, endPress);
-  }
-  refresh.addEventListener("contextmenu", (event) => event.preventDefault());
-  refresh.addEventListener("click", (event) => {
-    if (reloading || (suppressClick && (event.detail || event.pointerType)))
-      return;
-    loadDepartures("manual");
-    loadAlerts("manual");
-    loadSchedule("manual");
+  bindRefreshPress(refresh, {
+    isReloading: () => reloading,
+    onRefresh() {
+      loadDepartures("manual");
+      loadAlerts("manual");
+      loadSchedule("manual");
+    },
+    onReload: reloadPage,
   });
 }
 
@@ -1137,9 +1112,9 @@ document.addEventListener("visibilitychange", () => {
 // selected station is.
 restoreSelection();
 bindPageScroll(document.querySelector("main"));
-document.documentElement.classList.add("ready");
-loadAlerts();
+// Preserve: Wait up to 0.5s for the data to load before fading in the app.
+const initialRequests = [loadAlerts(), loadDepartures(), loadSchedule()];
 setInterval(loadAlerts, constants.alertsRefreshMs);
-loadDepartures();
-loadSchedule();
 setInterval(loadSchedule, constants.scheduleCheckMs);
+await waitForInitialData(initialRequests);
+document.documentElement.classList.add("ready");
