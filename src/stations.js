@@ -177,14 +177,45 @@ export function departureDirection(station, target, route = null) {
   if (directions.size === 1) return directions.values().next().value;
 }
 
-export function terminalsInDirection(station, direction) {
-  const targets = new Set();
-  for (const { stops, ends } of lines)
-    for (const target of ends) {
-      if (departureDirection(station, target, stops) === direction)
-        targets.add(target);
-    }
-  return targets;
+const directedServices = lines.flatMap((route) =>
+  route.ends.map((target) => ({
+    line: route.code,
+    stops: route.stops,
+    target,
+  })),
+);
+
+export function servicesAtStation(station) {
+  return directedServices.filter(
+    (service) => service.target !== station && service.stops.includes(station),
+  );
+}
+
+export function servicesInDirection(station, direction) {
+  if (!Object.hasOwn(directionNames, direction)) return [];
+  return servicesAtStation(station).filter(
+    (service) =>
+      departureDirection(station, service.target, service.stops) === direction,
+  );
+}
+
+export function matchesDirectedServices(services, target, line) {
+  const service = directedServices.find(
+    (service) => service.line === line && service.target === target,
+  );
+  // Preserve: If there are unrecognized lines they should still show up.
+  return !service || services.includes(service);
+}
+
+export function directionFilterDiffers(services, target, stations) {
+  return (
+    services.length > 0 &&
+    stations
+      .flatMap(servicesAtStation)
+      .some(
+        (service) => services.includes(service) !== (service.target === target),
+      )
+  );
 }
 
 // Display names only: direction remains the filter's source of truth.
@@ -196,14 +227,14 @@ export const directionNames = {
 };
 
 const terminalSetNames = {
-  "33S+WTC": "NY-bound",
-  "HOB+JSQ": "NJ-bound",
-  "HOB+NWK": "NJ-bound",
+  "33S+WTC": "New York-bound",
+  "HOB+JSQ": "New Jersey-bound",
+  "HOB+NWK": "New Jersey-bound",
 };
 
-export function directionFilterName(direction, terminals) {
-  return (
-    terminalSetNames[[...terminals].sort().join("+")] ??
-    directionNames[direction]
-  );
+export function directionFilterName(direction, terminals, anchor) {
+  const name = terminalSetNames[[...terminals].sort().join("+")];
+  if (name) return name + " only";
+  const heading = directionNames[direction];
+  return anchor ? heading + " from " + stationNames[anchor] : heading + " only";
 }
