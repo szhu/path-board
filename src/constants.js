@@ -13,9 +13,6 @@ export const constants = {
   boardAnimationMs: 300,
   // Interval between clock-aligned live departure refreshes. Reviewed 2026-12.
   departuresRefreshMs: 20_000,
-  // Pointer movement that changes a map press into a drag. Unreviewed; chosen
-  // 2026-12.
-  dragThresholdPx: 9,
   // Maximum time to wait for initial data before revealing the app. Reviewed
   // 2026-12.
   initialDataWaitMs: 500,
@@ -24,18 +21,14 @@ export const constants = {
   interactionFeedbackMs: 150,
   // Time required to recognize a refresh-button long press. Reviewed 2026-12.
   longPressMs: 500,
-  // Distance from a station dot within which it is selected directly.
-  // Unreviewed; chosen 2026-12.
-  mapDotHitRadiusPx: 20,
-  // Extra hit area around a station label. Unreviewed; chosen 2026-12.
-  mapLabelHitPaddingPx: 8,
-  // Maximum distance from a route for snapping to it. Unreviewed; chosen
+  // How much closer the winning station must be than the runner-up. Reviewed
   // 2026-12.
-  mapRouteSnapDistancePx: 19,
-  // Maximum distance from a station dot when snapping along a route.
-  // Unreviewed; chosen 2026-12.
-  mapRouteSnapStationRadiusPx: 28,
-  // Duration of the page fade in and out. Reviewed 2026-12.
+  mapHitDistanceRatio: 2,
+  // Maximum distance from visible station markup for a selection. Reviewed
+  // 2026-12.
+  mapHitRadiusPx: 30,
+  // Duration of the page fade in and out and the station chooser backdrop.
+  // Reviewed 2026-12.
   pageFadeMs: 300,
   // Relevance period after a prediction update or predicted departure. Reviewed
   // 2026-12.
@@ -54,6 +47,4 @@ export const constants = {
   // How long to keep a successfully loaded timetable before refreshing it.
   // Reviewed 2026-12.
   scheduleRefreshMs: 60 * 60_000,
-  // Time required to recognize a station hold. Unreviewed; chosen 2026-12.
-  stationHoldMs: 520,
 };

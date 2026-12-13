@@ -47,10 +47,12 @@ document.documentElement.style.setProperty(
   "--board-animation-duration",
   constants.boardAnimationMs + "ms",
 );
+
 document.documentElement.style.setProperty(
   "--page-fade-duration",
   constants.pageFadeMs + "ms",
 );
+
 document.documentElement.style.setProperty(
   "--interaction-feedback-duration",
   constants.interactionFeedbackMs + "ms",
@@ -58,6 +60,7 @@ document.documentElement.style.setProperty(
 
 const storage = window.pathStorage;
 const mapTrigger = document.querySelector("#primary");
+const mapDialog = document.querySelector("#station-map");
 const primaryName = document.querySelector("#primary-name");
 const template = document.querySelector("#station-board");
 const filterBar = document.querySelector("#destination-filter");
@@ -148,10 +151,21 @@ function matchesFilter(train) {
     : train.target === destinationFilter;
 }
 
+let boardTransition;
+
 function animateBoardChange(update) {
-  if (document.startViewTransition && !reducedMotion.matches)
-    document.startViewTransition(update);
-  else update();
+  if (
+    document.startViewTransition &&
+    !reducedMotion.matches &&
+    getComputedStyle(mapDialog).display === "none"
+  ) {
+    const transition = document.startViewTransition(update);
+    boardTransition = transition;
+    const clear = () => {
+      if (boardTransition === transition) boardTransition = undefined;
+    };
+    transition.finished.then(clear, clear);
+  } else update();
 }
 
 function setDestinationFilter(code, direction = "", anchor = "", save = false) {
@@ -639,7 +653,7 @@ function renderBoard(board, code, now, healthyLines) {
       document.documentElement.classList.contains("ready") &&
       !document.hidden &&
       !reducedMotion.matches &&
-      !document.activeViewTransition &&
+      !boardTransition &&
       rowOrderChanged(previous, board.departures);
     const oldHeight = animate ? board.unit.getBoundingClientRect().height : 0;
     const before = new Map();
@@ -1062,26 +1076,11 @@ document.documentElement.toggleAttribute("data-ios-standalone", iosStandalone);
 
 document.addEventListener("themechange", resampleStatusBar);
 
-async function openStationMap() {
-  if (!iosStandalone || reducedMotion.matches) {
-    stationMap.open();
-    return;
-  }
-
-  const root = document.documentElement;
-  if (root.hasAttribute("data-map-opening")) return;
-  root.setAttribute("data-map-opening", "");
-  try {
-    // Flush the style change so the tint transition exists before opening the
-    // dialog.
-    getComputedStyle(statusBarSurface).backgroundColor;
-    await Promise.allSettled(
-      statusBarSurface.getAnimations().map((animation) => animation.finished),
-    );
-    if (!document.hidden) stationMap.open();
-  } finally {
-    root.removeAttribute("data-map-opening");
-  }
+// Preserve: Open and close the modal without waiting for animations or the
+// status bar.
+function openStationMap() {
+  boardTransition?.skipTransition();
+  stationMap.open();
 }
 let statusBarFrame;
 // Preserve: The status bar fade is mostly an iOS quirk, but do something on
