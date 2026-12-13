@@ -34,3 +34,17 @@ export function beginFeedRequest(url, kind = "auto") {
     signal: controller.signal,
   };
 }
+
+export async function waitForInitialData(requests) {
+  let timer;
+  try {
+    await Promise.race([
+      Promise.allSettled(requests),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, constants.initialDataWaitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

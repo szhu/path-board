@@ -5,6 +5,7 @@ import {
   beginFeedRequest,
   departureRefreshDelay,
   feeds,
+  waitForInitialData,
 } from "../src/feeds.js";
 import { proxyRewrites, proxyUrl } from "../src/proxy.js";
 
@@ -143,4 +144,49 @@ test("one failure does not publish an error while the other request remains pend
   const secondAuto = beginFeedRequest(feeds.departures);
   assert.equal(second.finish(false), false);
   assert.equal(secondAuto.finish(false), true);
+});
+
+test("initial reveal waits for all initial requests only while they are fast", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let resolveLast;
+  const last = new Promise((resolve) => {
+    resolveLast = resolve;
+  });
+  let revealed = false;
+  const ready = waitForInitialData([
+    Promise.resolve(),
+    Promise.reject(Error("offline")),
+    last,
+  ]).then(() => {
+    revealed = true;
+  });
+  t.mock.timers.tick(200);
+  assert.equal(revealed, false);
+  resolveLast();
+  await ready;
+  assert.equal(revealed, true);
+});
+
+test("slow requests do not postpone the initial reveal beyond 500 ms", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let resolveSlow;
+  let loaded = false;
+  const slow = new Promise((resolve) => {
+    resolveSlow = resolve;
+  }).then(() => {
+    loaded = true;
+  });
+  let revealed = false;
+  const ready = waitForInitialData([slow]).then(() => {
+    revealed = true;
+  });
+  t.mock.timers.tick(499);
+  assert.equal(revealed, false);
+  t.mock.timers.tick(1);
+  await ready;
+  assert.equal(revealed, true);
+  assert.equal(loaded, false);
+  resolveSlow();
+  await slow;
+  assert.equal(loaded, true);
 });
