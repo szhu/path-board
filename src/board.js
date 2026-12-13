@@ -20,12 +20,14 @@ import {
 import { setupStationMap } from "./station-map.js";
 import {
   departureDirection,
+  directionFilterDiffers,
   directionFilterName,
   directionNames,
   lines,
+  matchesDirectedServices,
+  servicesInDirection,
   setRangeLabel,
   stationNames,
-  terminalsInDirection,
   validStationPath,
 } from "./stations.js";
 import {
@@ -118,22 +120,26 @@ let selection = [];
 let destinationFilter = "";
 let filterHeading = "";
 let filterStation = "";
-let filterTerminals = new Set();
+let filterServices = [];
 let filterMode = "terminal";
 
 function hasDirectionAlternative() {
-  return Boolean(filterHeading) && filterTerminals.size > 1;
+  return directionFilterDiffers(filterServices, destinationFilter, selection);
 }
 
 function filtersByDirection() {
-  return filterMode === "direction" && hasDirectionAlternative();
+  return filterMode === "direction" && filterServices.length > 0;
 }
 
 // Preserve: Tap a terminal stop to filter for it across all shown boards.
-function matchesFilter(target) {
+function matchesFilter(train) {
   return filtersByDirection()
-    ? filterTerminals.has(target)
-    : target === destinationFilter;
+    ? matchesDirectedServices(
+        filterServices,
+        train.target,
+        train.line ?? lineByColor.get(train.color),
+      )
+    : train.target === destinationFilter;
 }
 
 function animateBoardChange(update) {
@@ -150,19 +156,19 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
       : "";
   filterStation =
     destinationFilter && Object.hasOwn(stationNames, anchor) ? anchor : "";
-  // Preserve: On the filtered-for station, filter by direction. Use that to get
-  // the list of terminal stops to include. And then filter all stops by those
-  // terminal stops. But the filter text should still say the direction related
-  // to the tapped thing.
-  filterTerminals = terminalsInDirection(filterStation, filterHeading);
-  if (destinationFilter && filterHeading)
-    filterTerminals.add(destinationFilter);
+  // Preserve: The filter is basically for line + direction. One is no longer
+  // always a subset of the other.
+  filterServices = servicesInDirection(filterStation, filterHeading);
   const byDirection = filtersByDirection();
   filterBar.hidden = !destinationFilter;
   filterLabel.textContent = destinationFilter
-    ? (byDirection
-        ? directionFilterName(filterHeading, filterTerminals)
-        : stationNames[destinationFilter]) + " only"
+    ? byDirection
+      ? directionFilterName(
+          filterHeading,
+          new Set(filterServices.map((service) => service.target)),
+          selection.length > 1 ? filterStation : "",
+        )
+      : stationNames[destinationFilter] + " only"
     : "";
   switchDestinationMode.hidden = !hasDirectionAlternative();
   switchDestinationMode.setAttribute(
@@ -375,17 +381,18 @@ function restoreSelection() {
   const anchor =
     (linkedStation || linkedFilter ? params.get("from") : savedAnchor) ||
     station;
-  setDestinationFilter(
-    target,
-    heading || departureDirection(anchor, target),
-    anchor,
-  );
   if (Object.hasOwn(stationNames, station)) {
     const path = (linkedStation ? params.get("path") : savedPath)?.split(",");
     setSelection(
       validStationPath(path) && path[0] === station ? path : [station],
     );
   }
+  setDestinationFilter(
+    target,
+    heading || departureDirection(anchor, target),
+    anchor,
+  );
+  render();
 }
 
 function lineVariable(code) {
@@ -461,11 +468,11 @@ function trainRow({
     name.dataset.target = train.target;
     name.setAttribute(
       "aria-pressed",
-      String(Boolean(destinationFilter) && matchesFilter(train.target)),
+      String(Boolean(destinationFilter) && matchesFilter(train)),
     );
     name.addEventListener("click", (event) =>
       changeDestination(
-        destinationFilter && matchesFilter(train.target) ? "" : train.target,
+        destinationFilter && matchesFilter(train) ? "" : train.target,
         direction,
         station,
         !event.detail,
@@ -557,7 +564,7 @@ function renderBoard(board, code, now, healthyLines) {
   }
   const station = data?.stations[code];
   const live = (station?.departures ?? []).filter(
-    (train) => !destinationFilter || matchesFilter(train.target),
+    (train) => !destinationFilter || matchesFilter(train),
   );
   // Include recently elapsed timetable entries for matching, not display. A
   // live prediction just before now can still match one of these trips.
@@ -566,7 +573,7 @@ function renderBoard(board, code, now, healthyLines) {
     code,
     now,
     now - 2 * constants.scheduleMatchMs,
-  ).filter((train) => !destinationFilter || matchesFilter(train.target));
+  ).filter((train) => !destinationFilter || matchesFilter(train));
   const merged = supplementDepartures(
     live,
     scheduled,
@@ -611,11 +618,7 @@ function renderBoard(board, code, now, healthyLines) {
   else if (!trains.length && (!station || failed))
     notice = "Live predictions unavailable.";
   else if (!trains.length)
-    notice = destinationFilter
-      ? filtersByDirection()
-        ? "No matching trains."
-        : "No upcoming trains to " + stationNames[destinationFilter] + "."
-      : "No upcoming trains in the feed.";
+    notice = destinationFilter ? "No matching trains." : "No upcoming trains.";
   const signature = JSON.stringify([
     code,
     destinationFilter,

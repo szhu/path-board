@@ -3,13 +3,22 @@ import test from "node:test";
 import {
   adjacentStations,
   departureDirection,
+  directionFilterDiffers,
   directionFilterName,
   extendStationRange,
   lines,
+  matchesDirectedServices,
+  servicesAtStation,
+  servicesInDirection,
   stationNames,
-  terminalsInDirection,
   validStationPath,
 } from "../src/stations.js";
+
+function terminalsInDirection(station, direction) {
+  return new Set(
+    servicesInDirection(station, direction).map((service) => service.target),
+  );
+}
 
 test("all physical edges are shared, undirected, including overnight service", () => {
   for (const line of lines) {
@@ -89,34 +98,112 @@ test("terminal filter alternatives follow the anchor station and direction", () 
 test("special filter labels name terminal sets independent of direction and ordering", () => {
   assert.equal(
     directionFilterName("right", terminalsInDirection("GRV", "right")),
-    "NY-bound",
+    "New York-bound only",
   );
   assert.equal(
     directionFilterName("left", terminalsInDirection("WTC", "left")),
-    "NJ-bound",
+    "New Jersey-bound only",
   );
   assert.equal(
     directionFilterName("down", terminalsInDirection("14S", "down")),
-    "NJ-bound",
+    "New Jersey-bound only",
   );
   assert.equal(
     directionFilterName("left", terminalsInDirection("CHR", "left")),
-    "NJ-bound",
+    "New Jersey-bound only",
   );
   assert.equal(
     directionFilterName("right", new Set(["WTC", "33S"])),
-    "NY-bound",
+    "New York-bound only",
   );
   assert.equal(
     directionFilterName("left", terminalsInDirection("GRV", "left")),
-    "Westbound",
+    "Westbound only",
   );
   assert.equal(
     directionFilterName("up", terminalsInDirection("NEW", "up")),
-    "Northbound",
+    "Northbound only",
   );
   assert.equal(
     directionFilterName("down", terminalsInDirection("NEW", "down")),
-    "Southbound",
+    "Southbound only",
   );
+});
+
+test("cardinal direction labels identify the anchor in a multi-station view", () => {
+  assert.equal(
+    directionFilterName("up", terminalsInDirection("NEW", "up"), "NEW"),
+    "Northbound from Newport",
+  );
+  assert.equal(
+    directionFilterName("left", terminalsInDirection("GRV", "left"), "GRV"),
+    "Westbound from Grove Street",
+  );
+  assert.equal(
+    directionFilterName("down", terminalsInDirection("HOB", "down"), "HOB"),
+    "Southbound from Hoboken",
+  );
+  assert.equal(
+    directionFilterName("right", terminalsInDirection("GRV", "right"), "GRV"),
+    "New York-bound only",
+  );
+});
+
+test("Newport direction filters match directed services across stations", () => {
+  const north = servicesInDirection("NEW", "up");
+  const east = servicesInDirection("NEW", "right");
+  assert.deepEqual(
+    north.map((service) => [service.line, service.target]),
+    [
+      ["HOB-WTC", "HOB"],
+      ["JSQ-33S VIA HOB", "33S"],
+    ],
+  );
+  assert(matchesDirectedServices(north, "HOB", "HOB-WTC"));
+  assert(matchesDirectedServices(north, "33S", "JSQ-33S VIA HOB"));
+  assert(!matchesDirectedServices(north, "33S", "JSQ-33S"));
+  assert(!matchesDirectedServices(north, "33S", "HOB-33S"));
+  assert(!matchesDirectedServices(north, "WTC", "HOB-WTC"));
+  assert(matchesDirectedServices(east, "33S", "JSQ-33S"));
+  assert(!matchesDirectedServices(east, "33S", "JSQ-33S VIA HOB"));
+  assert(matchesDirectedServices(north, "33S")); // Unknown line remains visible.
+  assert(matchesDirectedServices(north, "HOB"));
+});
+
+test("filter toggle compares the actual possible matches over selected stations", () => {
+  const hobokenEast = servicesInDirection("HOB", "right");
+  assert(!directionFilterDiffers(hobokenEast, "33S", ["HOB"]));
+  assert(directionFilterDiffers(hobokenEast, "33S", ["NEW", "HOB"]));
+  assert(
+    directionFilterDiffers(servicesInDirection("NEW", "right"), "33S", ["NEW"]),
+  );
+  assert(
+    directionFilterDiffers(servicesInDirection("NEW", "up"), "HOB", [
+      "NEW",
+      "HOB",
+    ]),
+  );
+  assert(
+    !directionFilterDiffers(servicesInDirection("EXP", "right"), "WTC", [
+      "EXP",
+      "NEW",
+      "HOB",
+    ]),
+  );
+  assert(!directionFilterDiffers([], "WTC", ["EXP"]));
+});
+
+test("direction selections extend to other stations on the same services", () => {
+  const north = servicesInDirection("NEW", "up");
+  const knownMatch = (station) =>
+    servicesAtStation(station).some((service) =>
+      matchesDirectedServices(north, service.target, service.line),
+    );
+  assert(knownMatch("HOB"));
+  assert(knownMatch("CHR"));
+  assert(knownMatch("WTC"));
+  assert(!knownMatch("33S"));
+  assert(!knownMatch("NWK"));
+  assert(matchesDirectedServices(north, "WTC", "unrecognized"));
+  assert(matchesDirectedServices(north, undefined, undefined));
 });
