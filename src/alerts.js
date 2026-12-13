@@ -1,0 +1,182 @@
+import { lines, stationNames } from "./stations.js";
+
+function text(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function identifier(value) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? String(value)
+    : text(value);
+}
+
+// PATH provides the event ID and lifecycle state directly; no text-based
+// inference is used to decide whether an event has been resolved.
+export function groupAlerts(rows) {
+  if (!Array.isArray(rows)) throw Error("Invalid alerts feed");
+  const groups = new Map();
+  for (const [index, row] of rows.entries()) {
+    const message = text(row?.SentMessage);
+    const subject = text(row?.Subject);
+    const template = text(row?.TemplateName);
+    const state = text(row?.state);
+    const eventId = identifier(row?.ebid);
+    const updateId = identifier(row?.messageid);
+    const [, dateText] =
+      text(row?.sentdate2).match(/^\/Date\((\d+)\)\/$/) ?? [];
+    const date = Number(dateText);
+    const timestamp = Number.isFinite(new Date(date).getTime()) ? date : 0;
+    if (
+      !message &&
+      !subject &&
+      !template &&
+      !state &&
+      !eventId &&
+      !updateId &&
+      !timestamp
+    )
+      continue;
+    const id = eventId
+      ? "event:" + eventId
+      : updateId
+        ? "update:" + updateId
+        : "row:" + index;
+    const update = {
+      message: message || "?",
+      state,
+      subject,
+      template,
+      timestamp,
+    };
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(update);
+  }
+  if (rows.length && !groups.size) throw Error("No usable alerts");
+  return [...groups]
+    .map(([id, updates]) => {
+      updates.sort((a, b) => b.timestamp - a.timestamp);
+      const latest = updates[0];
+      const closed = latest.state.trim().toLowerCase() === "closed";
+      // The newest update with a detectable scope supplies the event's badges.
+      const scope = updates
+        .map(alertScope)
+        .find(
+          (scope) => scope.lineCodes.length || scope.stationCodes.length,
+        ) ?? { lineCodes: [], relatedLines: [], stationCodes: [] };
+      return { closed, id, updates, ...scope };
+    })
+    .sort((a, b) => b.updates[0].timestamp - a.updates[0].timestamp);
+}
+
+export function alertMessageText(message, formattedTime) {
+  if (!formattedTime) return message;
+  const [prefix, prefixTime] =
+    /^(\d{1,2}:\d{2}\s+[AP]M):\s*/i.exec(message) ?? [];
+  if (!prefix) return message;
+  const normalizeTime = (time) =>
+    time.replace(/^0/, "").replace(/\s+/g, " ").toUpperCase();
+  return normalizeTime(prefixTime) === normalizeTime(formattedTime)
+    ? message.slice(prefix.length)
+    : message;
+}
+
+export function alertTitle(events) {
+  const count = events.length;
+  return (count || "No") + " service alert" + (count === 1 ? "" : "s");
+}
+
+function mentionedLines(message) {
+  const codes = (
+    message
+      .toUpperCase()
+      .match(/\b[A-Z0-9]+\s*[-–—]\s*[A-Z0-9]+(?:\s+VIA\s+HOB(?:OKEN)?)?\b/g) ??
+    []
+  ).map((code) =>
+    code
+      .replace(/[–—]/g, "-")
+      .replace(/\b33\b/g, "33S")
+      .replace(/\s*-\s*/g, "-")
+      .replace(/\s+VIA\s+HOB(?:OKEN)?$/, " VIA HOB"),
+  );
+  return lines.filter(
+    (line) =>
+      codes.includes(line.code) ||
+      codes.includes(
+        line.ends.slice().reverse().join("-") +
+          (line.via ? " VIA " + line.via : ""),
+      ),
+  );
+}
+
+const stationPatterns = Object.entries(stationNames).map(([code, name]) => {
+  const label = name
+    .replace(/^(\d+)(?:st|nd|rd|th)\b/i, "$1(?:st|nd|rd|th)?")
+    .replace(/\bStreet$/i, "St(?:reet)?\\.?");
+  // Names and abbreviations are derived from the shared station definitions.
+  return [
+    code,
+    new RegExp("\\b(?:" + label + ")\\b(?![\\s-]*bound\\b)", "gi"),
+    new RegExp("\\b" + code + "\\b(?![\\s-]*[Bb]ound\\b)", "g"),
+  ];
+});
+function mentionedStations(text) {
+  return stationPatterns
+    .filter(([, name, code]) =>
+      [name, code].some((pattern) => {
+        pattern.lastIndex = 0;
+        return pattern.test(text);
+      }),
+    )
+    .map(([code]) => code);
+}
+
+function alertScope(update) {
+  const mentioned = mentionedLines(update.message + " " + update.subject);
+  if (mentioned.length)
+    return {
+      lineCodes: mentioned.map((line) => line.code),
+      relatedLines: mentioned.map((line) => line.code),
+      stationCodes: [],
+    };
+  // Prefer the publisher's subject and template over a body that might also
+  // mention alternate stations or track destinations.
+  const stationCodes =
+    [update.subject, update.template, update.message]
+      .map(mentionedStations)
+      .find((codes) => codes.length) ?? [];
+  const relatedLines = lines
+    .filter(
+      (line) =>
+        !line.components &&
+        stationCodes.some((code) => line.stops.includes(code)),
+    )
+    .map((line) => line.code);
+  return { lineCodes: [], relatedLines, stationCodes };
+}
+
+export function alertTargets(events) {
+  const lines = new Map(),
+    stations = new Map();
+  function add(targets, codes, state) {
+    for (const code of codes) {
+      if (targets.get(code) !== "active") targets.set(code, state);
+    }
+  }
+  for (const event of events) {
+    const state = event.closed ? "closed" : "active";
+    add(lines, event.lineCodes, state);
+    add(stations, event.stationCodes, state);
+  }
+  return { lines, stations };
+}
+
+export function lineAlertState(code, alerts) {
+  const line = lines.find((line) => line.code === code);
+  const states = [
+    alerts.get(code),
+    ...lines
+      .filter((component) => line?.components?.includes(component.scheduleId))
+      .map((component) => alerts.get(component.code)),
+  ];
+  if (states.includes("active")) return "active";
+  if (states.includes("closed")) return "closed";
+}
