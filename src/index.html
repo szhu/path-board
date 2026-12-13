@@ -256,10 +256,10 @@
     </template>
 
     <template id="route-caution-icon">
-      <svg class="route-caution-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <svg class="alert-status-icon" viewBox="0 0 16 16" aria-hidden="true">
         <path
           d="M6.95 2.3a1.2 1.2 0 0 1 2.1 0l5.75 10.25a1.15 1.15 0 0 1-1 1.7H2.2a1.15 1.15 0 0 1-1-1.7Z"
-          fill="var(--caution-fill, var(--screen))"
+          fill="var(--badge-fill, var(--screen))"
           stroke="currentColor"
           stroke-width="1.25"
           stroke-linejoin="round"
@@ -274,9 +274,43 @@
       </svg>
     </template>
 
+    <template id="route-info-icon">
+      <svg
+        class="alert-status-icon alert-info-icon"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+      >
+        <circle
+          cx="8"
+          cy="8"
+          r="6.5"
+          fill="var(--badge-fill, var(--screen))"
+          stroke="currentColor"
+          stroke-opacity=".68"
+          stroke-width="1.25"
+        />
+        <circle cx="8" cy="4.8" r=".8" fill="currentColor" fill-opacity=".68" />
+        <path
+          d="M8 7.1v4.3"
+          stroke="currentColor"
+          stroke-opacity=".68"
+          stroke-width="1.4"
+          stroke-linecap="round"
+        />
+      </svg>
+    </template>
+
     <template id="station-board">
       <section class="unit">
-        <header class="station-head"><h2></h2></header>
+        <header class="station-head">
+          <h2></h2>
+          <button
+            class="station-alert"
+            type="button"
+            aria-controls="alerts-panel"
+            hidden
+          ></button>
+        </header>
         <ul class="departures"></ul>
         <p class="empty">Connecting to PATH…</p>
       </section>

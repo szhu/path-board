@@ -44,6 +44,7 @@ export const lines = [
   },
   {
     color: "#4d92fb,#ff9900",
+    components: ["BLU", "YEL"],
     scheduleId: "ATW",
     stops: ["JSQ", "GRV", "NEW", "HOB", "CHR", "09S", "14S", "23S", "33S"],
     via: "HOB",

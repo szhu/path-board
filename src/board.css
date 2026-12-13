@@ -301,8 +301,23 @@ h1 {
   box-shadow: 0 2px 0 #153e5d18;
 }
 .station-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 10px 5px;
   background: var(--navy);
+  color: white;
+}
+.station-alert {
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0 4px;
+  margin-block: -4px;
+  min-height: 26px;
+  --badge-fill: var(--navy);
+}
+.station-alert svg {
   color: white;
 }
 h2 {
@@ -332,7 +347,7 @@ h2 {
   display: grid;
 }
 /* Preserve: Always make the caution badge bottom right instead of top right. */
-.route-caution {
+.route-alert-badge {
   position: absolute;
   inset: 50% auto auto -7px;
   transform: translateY(-50%);
@@ -344,7 +359,7 @@ h2 {
   border-radius: 4px;
   padding: 0 6px 5px 0;
 }
-.route-caution-icon {
+.alert-status-icon {
   display: block;
   inline-size: 15px;
   block-size: 15px;
@@ -555,7 +570,7 @@ button.destination {
   outline-offset: -3px;
 }
 #alerts-caution {
-  --caution-fill: var(--ticker-bg);
+  --badge-fill: var(--ticker-bg);
 }
 #alerts-caution svg {
   color: white;
@@ -841,7 +856,8 @@ their own :active state that is darkened. */
   border: 0;
   font-weight: 650;
 }
-#alerts-panel {
+#alerts-panel,
+.alert-history {
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
@@ -849,7 +865,8 @@ their own :active state that is darkened. */
     grid-template-rows var(--board-animation-duration) ease,
     opacity var(--interaction-feedback-duration) ease;
 }
-#alerts-panel[inert] {
+#alerts-panel[inert],
+.alert-history[inert] {
   grid-template-rows: 0fr;
   opacity: 0;
 }
@@ -859,7 +876,8 @@ their own :active state that is darkened. */
   font-size: 0.75rem;
   line-height: 1.3;
 }
-.alerts-clip {
+.alerts-clip,
+.alert-history-clip {
   overflow: hidden;
   min-height: 0;
 }
@@ -889,11 +907,12 @@ their own :active state that is darkened. */
 }
 .alert-markers {
   display: grid;
-  justify-items: start;
+  justify-items: center;
+  width: 17px;
   gap: 7px;
   padding-block: 3px;
 }
-.alert-markers .route-caution {
+.alert-markers .route-alert-badge {
   pointer-events: none;
 }
 #alerts-list li + li {
@@ -946,4 +965,41 @@ html[data-fits-screen],
 html[data-fits-screen] body {
   overscroll-behavior-y: none;
   overflow-y: hidden;
+}
+
+.alert-history-toggle {
+  border: 0;
+  color: var(--blue);
+  text-align: start;
+  font-size: 0.77rem;
+  padding: 5px 4px 5px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+.alert-history-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--interaction-feedback-duration) ease;
+}
+.alert-history-toggle[aria-expanded="true"]::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.alert-history .alert-update {
+  padding: 8px 0 8px 9px;
+  border-inline-start: 2px solid var(--line);
+}
+.alert-history .alert-update + .alert-update {
+  border-top: 1px solid var(--row-line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .alert-history,
+  .alert-history-toggle::after {
+    transition: none;
+  }
 }

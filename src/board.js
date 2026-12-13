@@ -1,3 +1,10 @@
+import {
+  alertMessageText,
+  alertTargets,
+  alertTitle,
+  groupAlerts,
+  lineAlertState,
+} from "./alerts.js";
 import { constants } from "./constants.js";
 import { feeds } from "./feeds.js";
 import { bindPageScroll } from "./page-scroll.js";
@@ -47,6 +54,10 @@ const clearDestination = document.querySelector("#clear-destination");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const directionIcon = document.querySelector("#route-direction-icon");
 const cautionIcon = document.querySelector("#route-caution-icon");
+const infoIcon = document.querySelector("#route-info-icon");
+function alertIcon(state) {
+  return (state === "closed" ? infoIcon : cautionIcon).content.cloneNode(true);
+}
 const refresh = document.querySelector(".refresh");
 const clock = document.querySelector("#clock");
 const status = document.querySelector("#feed-status");
@@ -67,7 +78,8 @@ let timetable;
 let schedulePending = false;
 let scheduleCheckedAt = 0;
 let lineByColor = new Map();
-let alertLines = new Set();
+let alertLines = new Map();
+let alertStations = new Map();
 function identifyLines(stations) {
   const candidates = new Map();
   for (const [station, board] of Object.entries(stations)) {
@@ -223,10 +235,17 @@ function setupBoard(code) {
   const title = mount.querySelector("h2");
   title.id = "board-" + code + "-title";
   mount.querySelector("section").setAttribute("aria-labelledby", title.id);
+  const stationBadge = mount.querySelector(".station-alert");
+  stationBadge.setAttribute(
+    "aria-label",
+    "Show service alerts for " + stationNames[code],
+  );
+  stationBadge.addEventListener("click", revealAlerts);
   return {
     empty: mount.querySelector(".empty"),
     list: mount.querySelector(".departures"),
     mount,
+    stationBadge,
     title,
     unit: title.closest(".unit"),
   };
@@ -386,7 +405,7 @@ function routeFill(color) {
         ")";
 }
 
-function routeMarkers(color, direction, caution, interactive = false) {
+function routeMarkers(color, direction, alert, interactive = true) {
   const route = element("span", "route");
   route.setAttribute("aria-hidden", "true");
   if (direction) {
@@ -397,12 +416,12 @@ function routeMarkers(color, direction, caution, interactive = false) {
   else route.setAttribute("data-unknown", "");
   const markers = element("span", "route-markers");
   markers.append(route);
-  if (caution) {
-    const badge = element(interactive ? "button" : "span", "route-caution");
-    badge.append(cautionIcon.content.cloneNode(true));
+  if (alert) {
+    const badge = element(interactive ? "button" : "span", "route-alert-badge");
+    badge.append(alertIcon(alert.state));
     if (interactive) {
       badge.type = "button";
-      badge.setAttribute("aria-label", "Show service alerts for " + caution);
+      badge.setAttribute("aria-label", "Show service alerts for " + alert.line);
       badge.setAttribute("aria-controls", "alerts-panel");
       badge.addEventListener("click", revealAlerts);
     } else badge.setAttribute("aria-hidden", "true");
@@ -415,7 +434,7 @@ function trainRow({
   train,
   minutes,
   departed,
-  caution,
+  alert,
   direction,
   rowKey,
   station,
@@ -469,7 +488,7 @@ function trainRow({
     eta.title = "Scheduled departure, not a live prediction";
     eta.setAttribute("aria-label", eta.textContent + ", scheduled departure");
   }
-  const markers = routeMarkers(train.color, direction, caution, true);
+  const markers = routeMarkers(train.color, direction, alert);
   row.append(markers, name, eta);
   return row;
 }
@@ -510,6 +529,12 @@ function animateRefreshedRows(board, rows, before, oldHeight) {
 }
 
 function renderBoard(board, code, now, animateRows) {
+  const state = alertStations.get(code) ?? "";
+  board.stationBadge.hidden = !state;
+  if (board.stationBadge.dataset.state !== state) {
+    board.stationBadge.dataset.state = state;
+    board.stationBadge.replaceChildren(...(state ? [alertIcon(state)] : []));
+  }
   const station = data?.stations[code];
   const live = (station?.departures ?? []).filter(
     (train) => !destinationFilter || matchesFilter(train.target),
@@ -521,8 +546,9 @@ function renderBoard(board, code, now, animateRows) {
     lineByColor.get(train.color),
   ).map((train) => {
     const line = train.line ?? lineByColor.get(train.color);
+    const alertState = lineAlertState(line, alertLines);
     return {
-      caution: alertLines.has(line) ? line : undefined,
+      alert: alertState ? { line, state: alertState } : undefined,
       // Preserve: Keep rows getting aged out but show that they are getting
       // aged out by saying Left or Departed.
       departed: train.expiresAt !== null && train.expiresAt < now,
@@ -656,16 +682,6 @@ function parseDepartures(feed, checkedAt) {
   return { checkedAt, stations };
 }
 
-function parseAlerts(rows) {
-  if (!Array.isArray(rows)) throw new Error("Invalid alerts feed");
-  return rows.map((row) => {
-    const message = row?.SentMessage?.trim();
-    if (!message) throw new Error("Missing alert message");
-    const timestamp = Number(row.sentdate2?.match(/\d+/)?.[0]) || 0;
-    return { message, timestamp };
-  });
-}
-
 async function loadSchedule() {
   if (
     schedulePending ||
@@ -748,7 +764,7 @@ async function loadDepartures() {
 const alertsToggle = document.querySelector("#alerts-toggle");
 const alertsLabel = document.querySelector("#alerts-label");
 const alertsCaution = document.querySelector("#alerts-caution");
-alertsCaution.append(cautionIcon.content.cloneNode(true));
+
 const alertsPanel = document.querySelector("#alerts-panel");
 const alertsInfo = document.querySelector("#alerts-info");
 const alertsList = document.querySelector("#alerts-list");
@@ -789,27 +805,77 @@ async function revealAlerts() {
   });
 }
 
-function mentionedLines(message) {
-  const codes = (
-    message
-      .toUpperCase()
-      .match(/\b[A-Z0-9]+\s*[-–—]\s*[A-Z0-9]+(?:\s+VIA\s+HOB(?:OKEN)?)?\b/g) ??
-    []
-  ).map((code) =>
-    code
-      .replace(/[–—]/g, "-")
-      .replace(/\b33\b/g, "33S")
-      .replace(/\s*-\s*/g, "-")
-      .replace(/\s+VIA\s+HOB(?:OKEN)?$/, " VIA HOB"),
+const expandedAlerts = new Set();
+function alertMarker(line, state) {
+  const marker = routeMarkers(
+    line.color,
+    "",
+    { line: line.code, state },
+    false,
   );
-  return lines.filter(
-    (line) =>
-      codes.includes(line.code) ||
-      codes.includes(
-        line.ends.slice().reverse().join("-") +
-          (line.code.endsWith(" VIA HOB") ? " VIA HOB" : ""),
-      ),
+  marker
+    .querySelector(".route")
+    .style.setProperty(
+      "--route",
+      "var(" + lineVariable(line.code) + ", " + routeFill(line.color) + ")",
+    );
+  return marker;
+}
+
+function alertUpdate({ message, timestamp }) {
+  const content = element("div", "alert-update");
+  const time = timestamp ? timeFormat.format(timestamp) : null;
+  content.append(
+    time
+      ? element("time", "alert-time", time + " ET")
+      : element("span", "alert-time", "?"),
   );
+  content.append(document.createTextNode(alertMessageText(message, time)));
+  return content;
+}
+
+function alertEvent(event) {
+  const item = document.createElement("li");
+  item.dataset.state = event.closed ? "closed" : "active";
+  const markers = element("span", "alert-markers");
+  markers.setAttribute("role", "img");
+  markers.setAttribute(
+    "aria-label",
+    (event.closed ? "Closed alert" : "Active alert") +
+      (event.relatedLines.length ? ", " + event.relatedLines.join(", ") : ""),
+  );
+  const state = item.dataset.state;
+  for (const code of event.relatedLines) {
+    const line = lines.find((line) => line.code === code);
+    if (line) markers.append(alertMarker(line, state));
+  }
+  if (!markers.childElementCount) markers.append(alertIcon(state));
+  const content = element("div", "alert-body");
+  content.append(alertUpdate(event.updates[0]));
+  if (event.updates.length > 1) {
+    const earlierCount = event.updates.length - 1;
+    const toggle = element(
+      "button",
+      "alert-history-toggle",
+      earlierCount + " earlier update" + (earlierCount === 1 ? "" : "s"),
+    );
+    toggle.type = "button";
+    const history = element("div", "alert-history");
+    const clip = element("div", "alert-history-clip");
+    clip.append(...event.updates.slice(1).map(alertUpdate));
+    history.append(clip);
+    function setOpen(open) {
+      toggle.setAttribute("aria-expanded", String(open));
+      history.inert = !open;
+      if (open) expandedAlerts.add(event.id);
+      else expandedAlerts.delete(event.id);
+    }
+    setOpen(expandedAlerts.has(event.id));
+    toggle.addEventListener("click", () => setOpen(history.inert));
+    content.append(toggle, history);
+  }
+  item.append(markers, content);
+  return item;
 }
 
 async function loadAlerts() {
@@ -823,62 +889,26 @@ async function loadAlerts() {
     if (!response.ok) throw new Error("Alerts unavailable");
     // Preserve: As for filtering, I just want to display what they display on
     // the website.
-    const notices = parseAlerts(await response.json());
-    const signature = JSON.stringify(notices);
+    const events = groupAlerts(await response.json());
+    const signature = JSON.stringify(events);
     if (signature !== alertSignature) {
-      alertLines = new Set();
-      alertsList.replaceChildren(
-        ...notices.map((notice) => {
-          const item = document.createElement("li");
-          const markers = element("span", "alert-markers");
-          const mentioned = mentionedLines(notice.message);
-          for (const line of mentioned) {
-            alertLines.add(line.code);
-            const marker = routeMarkers(line.color, "", line.code);
-            marker
-              .querySelector(".route")
-              .style.setProperty(
-                "--route",
-                "var(" +
-                  lineVariable(line.code) +
-                  ", " +
-                  routeFill(line.color) +
-                  ")",
-              );
-            markers.append(marker);
-          }
-          if (!mentioned.length)
-            markers.append(cautionIcon.content.cloneNode(true));
-          const content = element("div", "alert-body");
-          if (notice.timestamp)
-            content.append(
-              element(
-                "time",
-                "alert-time",
-                timeFormat.format(notice.timestamp) + " ET",
-              ),
-            );
-          content.append(
-            document.createTextNode(
-              notice.timestamp
-                ? notice.message.replace(/^\d{1,2}:\d{2} [AP]M:\s*/i, "")
-                : notice.message,
-            ),
-          );
-          item.append(markers, content);
-          return item;
-        }),
+      const targets = alertTargets(events);
+      alertLines = targets.lines;
+      alertStations = targets.stations;
+      for (const id of expandedAlerts)
+        if (!events.some((event) => event.id === id)) expandedAlerts.delete(id);
+      alertsList.replaceChildren(...events.map(alertEvent));
+      alertsCaution.replaceChildren(
+        alertIcon(events.every((event) => event.closed) ? "closed" : "active"),
       );
       alertSignature = signature;
       render();
     }
     alertsCheckedAt = Date.now();
-    alertsCaution.hidden = !notices.length;
-    alertsLabel.textContent =
-      notices.length +
-      (notices.length === 1 ? " service alert" : " service alerts");
-    alertsInfo.hidden = notices.length > 0;
-    alertsInfo.textContent = notices.length ? "" : "No notices from PATH.";
+    alertsCaution.hidden = !events.length;
+    alertsLabel.textContent = alertTitle(events);
+    alertsInfo.hidden = events.length > 0;
+    alertsInfo.textContent = events.length ? "" : "No notices from PATH.";
   } catch {
     alertsLabel.textContent = "Service alerts";
     alertsInfo.hidden = false;
