@@ -19,7 +19,7 @@ export function groupAlerts(rows) {
     const message = text(row?.SentMessage);
     const subject = text(row?.Subject);
     const template = text(row?.TemplateName);
-    const state = text(row?.state);
+    const state = row?.state ?? null;
     const eventId = identifier(row?.ebid);
     const updateId = identifier(row?.messageid);
     const [, dateText] =
@@ -30,7 +30,7 @@ export function groupAlerts(rows) {
       !message &&
       !subject &&
       !template &&
-      !state &&
+      !text(state) &&
       !eventId &&
       !updateId &&
       !timestamp
@@ -56,14 +56,15 @@ export function groupAlerts(rows) {
     .map(([id, updates]) => {
       updates.sort((a, b) => b.timestamp - a.timestamp);
       const latest = updates[0];
-      const closed = latest.state.trim().toLowerCase() === "closed";
+      const state = latest.state;
+      const level = state === "Open" ? "warn" : "info";
       // The newest update with a detectable scope supplies the event's badges.
       const scope = updates
         .map(alertScope)
         .find(
           (scope) => scope.lineCodes.length || scope.stationCodes.length,
         ) ?? { lineCodes: [], relatedLines: [], stationCodes: [] };
-      return { closed, id, updates, ...scope };
+      return { id, level, state, updates, ...scope };
     })
     .sort((a, b) => b.updates[0].timestamp - a.updates[0].timestamp);
 }
@@ -78,6 +79,33 @@ export function alertMessageText(message, formattedTime) {
   return normalizeTime(prefixTime) === normalizeTime(formattedTime)
     ? message.slice(prefix.length)
     : message;
+}
+
+export function alertMessageParts(message) {
+  const parts = [];
+  let offset = 0;
+  for (const match of message.matchAll(/\bhttps?:\/\/[^\s<>"']+/gi)) {
+    let text = match[0].replace(/[.,!?;:]+$/, "");
+    // Keep balanced URL parentheses, but leave enclosing sentence punctuation
+    // outside.
+    while (
+      text.endsWith(")") &&
+      text.split(")").length > text.split("(").length
+    )
+      text = text.slice(0, -1);
+    try {
+      const url = new URL(text);
+      if (url.username || url.password) continue;
+      if (match.index > offset)
+        parts.push({ text: message.slice(offset, match.index) });
+      parts.push({ href: url.href, text });
+      offset = match.index + text.length;
+    } catch {
+      // Leave malformed URLs as ordinary message text.
+    }
+  }
+  if (offset < message.length) parts.push({ text: message.slice(offset) });
+  return parts;
 }
 
 export function alertTitle(events) {
@@ -168,27 +196,26 @@ function alertScope(update) {
 export function alertTargets(events) {
   const lines = new Map(),
     stations = new Map();
-  function add(targets, codes, state) {
+  function add(targets, codes, level) {
     for (const code of codes) {
-      if (targets.get(code) !== "active") targets.set(code, state);
+      if (targets.get(code) !== "warn") targets.set(code, level);
     }
   }
   for (const event of events) {
-    const state = event.closed ? "closed" : "active";
-    add(lines, event.lineCodes, state);
-    add(stations, event.stationCodes, state);
+    add(lines, event.lineCodes, event.level);
+    add(stations, event.stationCodes, event.level);
   }
   return { lines, stations };
 }
 
-export function lineAlertState(code, alerts) {
+export function lineAlertLevel(code, alerts) {
   const line = lines.find((line) => line.code === code);
-  const states = [
+  const levels = [
     alerts.get(code),
     ...lines
       .filter((component) => line?.components?.includes(component.scheduleId))
       .map((component) => alerts.get(component.code)),
   ];
-  if (states.includes("active")) return "active";
-  if (states.includes("closed")) return "closed";
+  if (levels.includes("warn")) return "warn";
+  if (levels.includes("info")) return "info";
 }

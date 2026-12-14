@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  alertMessageParts,
   alertMessageText,
   alertTargets,
   alertTitle,
   groupAlerts,
-  lineAlertState,
+  lineAlertLevel,
 } from "../src/alerts.js";
 
 function row(ebid, timestamp, state, subject, body = subject) {
@@ -33,12 +34,32 @@ test("event IDs group updates, latest explicit state decides the event", () => {
   assert.equal(events.length, 4);
   assert.equal(events[1].id, "event:1");
   assert.equal(events[1].updates.length, 2);
-  assert.equal(events[1].closed, true);
-  assert.equal(alertTargets(events).stations.get("NEW"), "closed");
-  assert.equal(alertTargets(events).stations.get("14S"), "closed");
-  assert.deepEqual([...alertTargets(events).lines], [["NWK-WTC", "active"]]);
+  assert.equal(events[1].state, "Closed");
+  assert.equal(events[1].level, "info");
+  assert.equal(alertTargets(events).stations.get("NEW"), "info");
+  assert.equal(alertTargets(events).stations.get("14S"), "info");
+  assert.deepEqual([...alertTargets(events).lines], [["NWK-WTC", "warn"]]);
   assert.equal(alertTitle(events), "4 service alerts");
 });
+// Preserve: Store the original state and translate it to a level which is warn
+// and info. Other can translate to info.
+test("PATH state is preserved and only Open maps to warn", () => {
+  const states = ["Open", "Closed", "Pending", "", null, { invalid: true }];
+  const events = groupAlerts(
+    states.map((state, index) =>
+      row(index + 1, index + 1, state, "HOB-WTC delayed"),
+    ),
+  );
+  for (const [index, state] of states.entries()) {
+    const event = events.find((event) => event.id === "event:" + (index + 1));
+    assert.deepEqual(event.state, state);
+    assert.deepEqual(event.updates[0].state, state);
+    assert.equal(event.level, state === "Open" ? "warn" : "info");
+    assert.equal(alertTargets([event]).lines.get("HOB-WTC"), event.level);
+  }
+  assert.equal(alertTargets(events).lines.get("HOB-WTC"), "warn");
+});
+
 // Preserve: The service alert should show the lines running through that
 // station as dots.
 test("station alert adds context lines but no line-wide warning", () => {
@@ -52,7 +73,7 @@ test("station alert adds context lines but no line-wide warning", () => {
   ]);
   assert.deepEqual(events[0].stationCodes, ["NEW"]);
   assert.deepEqual(events[0].relatedLines, ["HOB-WTC", "JSQ-33S"]);
-  assert.deepEqual([...alertTargets(events).stations], [["NEW", "active"]]);
+  assert.deepEqual([...alertTargets(events).stations], [["NEW", "warn"]]);
   assert.deepEqual([...alertTargets(events).lines], []);
 });
 test("station names and direction references use the shared definitions", () => {
@@ -95,6 +116,29 @@ test("alert timestamps require the published PATH date format", () => {
     assert.equal(event.updates[0].timestamp, expected);
   }
 });
+
+// Preserve: Linkify links in service alerts.
+test("alert links preserve the message and exclude surrounding punctuation", () => {
+  const message =
+    "Alternate travel: https://www.panynj.gov/path_alt. (http://example.com/a(b))";
+  const parts = alertMessageParts(message);
+  assert.equal(parts.map((part) => part.text).join(""), message);
+  assert.deepEqual(
+    parts.filter((part) => part.href),
+    [
+      {
+        href: "https://www.panynj.gov/path_alt",
+        text: "https://www.panynj.gov/path_alt",
+      },
+      { href: "http://example.com/a(b)", text: "http://example.com/a(b)" },
+    ],
+  );
+  const plain = "Call 800-234-PATH or see <script> and javascript:alert(1).";
+  assert.deepEqual(alertMessageParts(plain), [{ text: plain }]);
+  const invalid = "https:// and https://user:password@example.com/";
+  assert.deepEqual(alertMessageParts(invalid), [{ text: invalid }]);
+});
+
 test("only a duplicate displayed timestamp is removed from an alert message", () => {
   const message = "07:17 PM: NWK-WTC resuming normal service.";
   assert.equal(
@@ -123,20 +167,20 @@ test("only a duplicate displayed timestamp is removed from an alert message", ()
 test("titles count only events, with correct empty and plural states", () => {
   assert.equal(alertTitle([]), "No service alerts");
   assert.equal(
-    alertTitle([{ closed: true }, { closed: true }]),
+    alertTitle([{ level: "info" }, { level: "info" }]),
     "2 service alerts",
   );
   assert.equal(
     alertTitle([
-      { closed: false },
-      { closed: false },
-      { closed: false },
-      { closed: true },
-      { closed: true },
+      { level: "warn" },
+      { level: "warn" },
+      { level: "warn" },
+      { level: "info" },
+      { level: "info" },
     ]),
     "5 service alerts",
   );
-  assert.equal(alertTitle([{ closed: false }]), "1 service alert");
+  assert.equal(alertTitle([{ level: "warn" }]), "1 service alert");
 });
 test("missing IDs remain separate, text cannot mark an event resolved", () => {
   const events = groupAlerts([
@@ -149,7 +193,7 @@ test("missing IDs remain separate, text cannot mark an event resolved", () => {
 
 // Preserve: I need the departure board ones badged with the most active service
 // icon that applies.
-test("active alerts win over closed alerts independently for each line or station", () => {
+test("warning alerts win over informational alerts independently for each line or station", () => {
   const events = groupAlerts([
     row(1, 100, "Open", "HOB-WTC delayed"),
     row(2, 200, "Closed", "Weekend service: HOB-WTC, NWK-WTC"),
@@ -159,12 +203,21 @@ test("active alerts win over closed alerts independently for each line or statio
   ]);
   for (const ordered of [events, [...events].reverse()]) {
     const { lines, stations } = alertTargets(ordered);
-    assert.equal(lines.get("HOB-WTC"), "active");
-    assert.equal(lines.get("NWK-WTC"), "closed");
-    assert.equal(stations.get("NEW"), "active");
-    assert.equal(stations.get("14S"), "closed");
+    assert.equal(lines.get("HOB-WTC"), "warn");
+    assert.equal(lines.get("NWK-WTC"), "info");
+    assert.equal(stations.get("NEW"), "warn");
+    assert.equal(stations.get("14S"), "info");
     assert.equal(lines.has("JSQ-33S"), false);
   }
+});
+
+test("33rd is an explicit alias for 33rd Street in alert route codes", () => {
+  const [ordinary, combined] = groupAlerts([
+    row(1, 200, "Open", "JSQ-33rd, HOB-33rd delayed"),
+    row(2, 100, "Open", "JSQ-33rd via HOB delayed"),
+  ]);
+  assert.deepEqual(ordinary.lineCodes, ["JSQ-33S", "HOB-33S"]);
+  assert.deepEqual(combined.lineCodes, ["JSQ-33S VIA HOB"]);
 });
 
 test("overnight station closures show only constituent line markers", () => {
@@ -182,8 +235,8 @@ test("overnight station closures show only constituent line markers", () => {
   assert.deepEqual(
     [...alertTargets(events).stations],
     [
-      ["09S", "closed"],
-      ["23S", "closed"],
+      ["09S", "info"],
+      ["23S", "info"],
     ],
   );
   assert.equal(alertTargets(events).lines.size, 0);
@@ -195,19 +248,19 @@ test("combined services inherit alerts from either constituent without synthetic
     const { lines } = alertTargets(events);
     assert.deepEqual(events[0].relatedLines, [code]);
     assert.equal(lines.has("JSQ-33S VIA HOB"), false);
-    assert.equal(lineAlertState("JSQ-33S VIA HOB", lines), "active");
+    assert.equal(lineAlertLevel("JSQ-33S VIA HOB", lines), "warn");
   }
 });
 
-test("combined service alerts retain direct scope and active state wins", () => {
+test("combined service alerts retain direct scope and warning level wins", () => {
   const events = groupAlerts([
     row(1, 100, "Closed", "JSQ-33 via HOB resuming normal service"),
     row(2, 200, "Open", "HOB-33 delayed"),
   ]);
   const { lines } = alertTargets(events);
-  assert.equal(lines.get("JSQ-33S VIA HOB"), "closed");
-  assert.equal(lineAlertState("JSQ-33S VIA HOB", lines), "active");
-  assert.equal(lineAlertState("JSQ-33S", lines), undefined);
+  assert.equal(lines.get("JSQ-33S VIA HOB"), "info");
+  assert.equal(lineAlertLevel("JSQ-33S VIA HOB", lines), "warn");
+  assert.equal(lineAlertLevel("JSQ-33S", lines), undefined);
   assert.deepEqual(
     events.find((event) => event.id === "event:1").relatedLines,
     ["JSQ-33S VIA HOB"],
@@ -218,7 +271,7 @@ test("a combined service does not inherit alerts from unrelated lines", () => {
   const { lines } = alertTargets(
     groupAlerts([row(1, 100, "Open", "HOB-WTC delayed")]),
   );
-  assert.equal(lineAlertState("JSQ-33S VIA HOB", lines), undefined);
+  assert.equal(lineAlertLevel("JSQ-33S VIA HOB", lines), undefined);
 });
 
 test("malformed alert entries do not discard usable updates or explicit lifecycle states", () => {
@@ -236,11 +289,12 @@ test("malformed alert entries do not discard usable updates or explicit lifecycl
     { sentdate2: "invalid", SentMessage: "HOB-WTC delayed", state: "Open" },
   ]);
   assert.equal(events.length, 2);
-  assert.equal(events[0].closed, true);
+  assert.equal(events[0].state, "Closed");
+  assert.equal(events[0].level, "info");
   assert.equal(events[0].updates[0].message, "?");
-  assert.equal(alertTargets(events).stations.get("NEW"), "closed");
+  assert.equal(alertTargets(events).stations.get("NEW"), "info");
   assert.equal(events[1].updates[0].timestamp, 0);
-  assert.equal(alertTargets(events).lines.get("HOB-WTC"), "active");
+  assert.equal(alertTargets(events).lines.get("HOB-WTC"), "warn");
 });
 
 test("invalid IDs and missing IDs cannot accidentally merge separate updates", () => {
