@@ -926,9 +926,14 @@ their own :active state that is darkened. */
   color: var(--blue);
 }
 .alerts-content a {
-  display: inline-block;
   color: var(--blue);
+}
+#alerts-source {
+  display: inline-block;
   padding-block: 6px;
+}
+.alert-update a {
+  overflow-wrap: anywhere;
 }
 button,
 .alerts-content a {

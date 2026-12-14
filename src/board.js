@@ -1,9 +1,10 @@
 import {
+  alertMessageParts,
   alertMessageText,
   alertTargets,
   alertTitle,
   groupAlerts,
-  lineAlertState,
+  lineAlertLevel,
 } from "./alerts.js";
 import { constants } from "./constants.js";
 import { countdown, predictionExpiry } from "./countdown.js";
@@ -75,8 +76,8 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const directionIcon = document.querySelector("#route-direction-icon");
 const cautionIcon = document.querySelector("#route-caution-icon");
 const infoIcon = document.querySelector("#route-info-icon");
-function alertIcon(state) {
-  return (state === "closed" ? infoIcon : cautionIcon).content.cloneNode(true);
+function alertIcon(level) {
+  return (level === "warn" ? cautionIcon : infoIcon).content.cloneNode(true);
 }
 const refresh = document.querySelector(".refresh");
 const clock = document.querySelector("#clock");
@@ -420,7 +421,7 @@ function routeMarkers(color, direction, alert, interactive = true) {
   markers.append(route);
   if (alert) {
     const badge = element(interactive ? "button" : "span", "route-alert-badge");
-    badge.append(alertIcon(alert.state));
+    badge.append(alertIcon(alert.level));
     if (interactive) {
       badge.type = "button";
       badge.setAttribute("aria-label", "Show service alerts for " + alert.line);
@@ -545,11 +546,11 @@ function animateRefreshedRows(board, rows, before, oldHeight) {
 
 function renderBoard(board, code, now, healthyLines) {
   let nextChangeAt = Infinity;
-  const state = alertStations.get(code) ?? "";
-  board.stationBadge.hidden = !state;
-  if (board.stationBadge.dataset.state !== state) {
-    board.stationBadge.dataset.state = state;
-    board.stationBadge.replaceChildren(...(state ? [alertIcon(state)] : []));
+  const level = alertStations.get(code) ?? "";
+  board.stationBadge.hidden = !level;
+  if (board.stationBadge.dataset.level !== level) {
+    board.stationBadge.dataset.level = level;
+    board.stationBadge.replaceChildren(...(level ? [alertIcon(level)] : []));
   }
   const station = data?.stations[code];
   const live = (station?.departures ?? []).filter(
@@ -572,11 +573,11 @@ function renderBoard(board, code, now, healthyLines) {
   }
   const trains = board.departures.map((train) => {
     const line = train.line;
-    const alertState = lineAlertState(line, alertLines);
+    const alertLevel = lineAlertLevel(line, alertLines);
     const { minutes, departed, nextChange } = countdown(train, now);
     nextChangeAt = Math.min(nextChangeAt, nextChange);
     return {
-      alert: alertState ? { line, state: alertState } : undefined,
+      alert: alertLevel ? { level: alertLevel, line } : undefined,
       // Preserve: Keep rows getting aged out but show that they are getting
       // aged out by saying Left or Departed.
       departed,
@@ -858,8 +859,8 @@ async function revealAlerts() {
 }
 
 const expandedAlerts = new Set();
-function alertMarker(line, state) {
-  return routeMarkers(line.color, "", { line: line.code, state }, false);
+function alertMarker(line, level) {
+  return routeMarkers(line.color, "", { level, line: line.code }, false);
 }
 
 function alertUpdate({ message, timestamp }) {
@@ -870,26 +871,36 @@ function alertUpdate({ message, timestamp }) {
       ? element("time", "alert-time", time + " ET")
       : element("span", "alert-time", "?"),
   );
-  content.append(document.createTextNode(alertMessageText(message, time)));
+  for (const { text, href } of alertMessageParts(
+    alertMessageText(message, time),
+  )) {
+    if (!href) content.append(document.createTextNode(text));
+    else {
+      const link = element("a", "", text);
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      content.append(link);
+    }
+  }
   return content;
 }
 
 function alertEvent(event) {
   const item = document.createElement("li");
-  item.dataset.state = event.closed ? "closed" : "active";
+  item.dataset.level = event.level;
   const markers = element("span", "alert-markers");
   markers.setAttribute("role", "img");
   markers.setAttribute(
     "aria-label",
-    (event.closed ? "Closed alert" : "Active alert") +
+    (event.level === "warn" ? "Warning" : "Informational alert") +
       (event.relatedLines.length ? ", " + event.relatedLines.join(", ") : ""),
   );
-  const state = item.dataset.state;
   for (const code of event.relatedLines) {
     const line = lines.find((line) => line.code === code);
-    if (line) markers.append(alertMarker(line, state));
+    if (line) markers.append(alertMarker(line, event.level));
   }
-  if (!markers.childElementCount) markers.append(alertIcon(state));
+  if (!markers.childElementCount) markers.append(alertIcon(event.level));
   const content = element("div", "alert-body");
   content.append(alertUpdate(event.updates[0]));
   if (event.updates.length > 1) {
@@ -943,7 +954,9 @@ async function loadAlerts(kind = "auto") {
         if (!events.some((event) => event.id === id)) expandedAlerts.delete(id);
       alertsList.replaceChildren(...events.map(alertEvent));
       alertsCaution.replaceChildren(
-        alertIcon(events.every((event) => event.closed) ? "closed" : "active"),
+        alertIcon(
+          events.some((event) => event.level === "warn") ? "warn" : "info",
+        ),
       );
       alertSignature = signature;
       render();
