@@ -9,6 +9,7 @@ import {
   unzipTimetable,
   upcomingScheduled,
 } from "../src/schedule.js";
+import { lineCodeForColor } from "../src/stations.js";
 
 const time = Date.parse("2026-12-12T04:55:00Z"); // 11:55pm Friday ET
 function row(target, min, line = "JSQ-33S") {
@@ -29,18 +30,10 @@ test("supplement only until four, preserve every live row and avoid duplicates",
     row("JSQ", 15),
     row("JSQ", 20),
   ];
-  const result = supplementDepartures(
-    live,
-    scheduled,
-    (train) => train.line,
-    time,
-  );
+  const result = supplementDepartures(live, scheduled, time);
   assert.deepEqual(result, [live[0], scheduled[2], live[1], scheduled[3]]);
   const many = [1, 2, 3, 4, 5].map((min) => row("JSQ", min));
-  assert.deepEqual(
-    supplementDepartures(many, scheduled, (train) => train.line, time),
-    many,
-  );
+  assert.deepEqual(supplementDepartures(many, scheduled, time), many);
 });
 test("GTFS dates, midnight rollover, calendar exception and platform parents", () => {
   const tables = {
@@ -65,7 +58,7 @@ test("GTFS dates, midnight rollover, calendar exception and platform parents", (
       },
       {
         departure_time: "24:12:00",
-        stop_id: "hob",
+        stop_id: "781743",
         stop_sequence: "2",
         trip_id: "a",
       },
@@ -76,20 +69,27 @@ test("GTFS dates, midnight rollover, calendar exception and platform parents", (
         trip_id: "b",
       },
       {
-        departure_time: "24:14:00",
-        stop_id: "hob",
+        departure_time: "24:08:00",
+        stop_id: "unknown",
         stop_sequence: "2",
+        trip_id: "b",
+      },
+      {
+        departure_time: "24:14:00",
+        stop_id: "781743",
+        stop_sequence: "3",
         trip_id: "b",
       },
     ],
     stops: [
-      { stop_id: "parent", stop_name: "Christopher St" },
+      { stop_id: "place_CHR", stop_name: "Christopher St" },
       {
-        parent_station: "parent",
+        parent_station: "place_CHR",
         stop_id: "platform",
         stop_name: "Platform 1",
       },
-      { stop_id: "hob", stop_name: "Hoboken Terminal" },
+      { stop_id: "781743", stop_name: "Hoboken Terminal" },
+      { stop_id: "unknown", stop_name: "Newport Terminal" },
     ],
     trips: [
       { route_id: "BLU", service_id: "friday", trip_id: "a" },
@@ -103,7 +103,88 @@ test("GTFS dates, midnight rollover, calendar exception and platform parents", (
   assert.equal(result[0].arrivesAt, Date.parse("2026-12-12T05:06:00Z"));
   assert.equal(result[0].scheduled, true);
   assert.equal(upcomingScheduled(timetable, "HOB", time).length, 0);
+  assert.equal(upcomingScheduled(timetable, "NEW", time).length, 0);
 });
+test("GTFS stops match by exact ID or exact name, but never conflicting evidence", () => {
+  const stops = [
+    { stop_id: "renamed-platform", stop_name: "Newport" },
+    { stop_id: "781743", stop_name: "New platform label" },
+    { stop_id: "781728", stop_name: "Journal Square" },
+    { stop_id: "unknown", stop_name: "Grove Street extension" },
+    {
+      parent_station: "place_NEW",
+      stop_id: "parent-conflict",
+      stop_name: "Christopher Street",
+    },
+    { stop_id: "781740", stop_name: "33rd Street" },
+  ];
+  const timetable = prepareTimetable({
+    calendar: [{ service_id: "friday" }],
+    stop_times: stops.map((stop, i) => ({
+      departure_time: "24:10:00",
+      stop_id: stop.stop_id,
+      stop_sequence: String(i + 1),
+      trip_id: "a",
+    })),
+    stops,
+    trips: [{ route_id: "ATW", service_id: "friday", trip_id: "a" }],
+  });
+  assert.deepEqual(
+    [...timetable.departures.entries()]
+      .filter(([, departures]) => departures.length)
+      .map(([code]) => code),
+    ["NEW", "HOB"],
+  );
+});
+
+test("GTFS routes match by exact ID or exact short name, but never conflicting evidence", () => {
+  const routes = [
+    { route_id: "YEL", route_short_name: "new-label" },
+    { route_id: "renumbered", route_short_name: "YEL" },
+    { route_id: "ATW", route_short_name: "ATW" },
+    { route_id: "BLU", route_short_name: "YEL" },
+    { route_id: "unknown", route_short_name: "YEL extra" },
+  ];
+  const trips = routes.map((route) => ({
+    route_id: route.route_id,
+    service_id: "friday",
+    trip_id: route.route_id,
+  }));
+  const timetable = prepareTimetable({
+    calendar: [{ service_id: "friday" }],
+    routes,
+    stop_times: trips.flatMap((trip) => [
+      {
+        departure_time: "24:10:00",
+        stop_id: "781728",
+        stop_sequence: "1",
+        trip_id: trip.trip_id,
+      },
+      {
+        departure_time: "24:20:00",
+        stop_id: "781740",
+        stop_sequence: "2",
+        trip_id: trip.trip_id,
+      },
+    ]),
+    stops: [
+      { stop_id: "781728", stop_name: "Newport" },
+      { stop_id: "781740", stop_name: "33rd Street" },
+    ],
+    trips,
+  });
+  assert.deepEqual(
+    timetable.departures
+      .get("NEW")
+      .map((departure) => [departure.trip, departure.line]),
+    [
+      ["YEL", "JSQ-33S"],
+      ["renumbered", "JSQ-33S"],
+      ["ATW", "JSQ-33S VIA HOB"],
+    ],
+  );
+});
+
 test("CSV handles quoted commas and doubled quotes", () => {
   assert.deepEqual(parseCSV('a,b\r\n"foo,bar","say ""hello"""\r\n'), [
     { a: "foo,bar", b: 'say "hello"' },
@@ -116,29 +197,25 @@ test("scheduled matching is capped at thirty minutes", () => {
   const live = [row("JSQ", 10)];
   const duplicate = row("JSQ", 40);
   const distinct = row("JSQ", 90);
-  assert.deepEqual(
-    supplementDepartures(
-      live,
-      [duplicate, distinct],
-      (train) => train.line,
-      time,
-    ),
-    [live[0], distinct],
-  );
+  assert.deepEqual(supplementDepartures(live, [duplicate, distinct], time), [
+    live[0],
+    distinct,
+  ]);
   const outside = { ...duplicate, arrivesAt: duplicate.arrivesAt + 1 };
-  assert.deepEqual(
-    supplementDepartures(live, [outside], (train) => train.line, time),
-    [live[0], outside],
-  );
+  assert.deepEqual(supplementDepartures(live, [outside], time), [
+    live[0],
+    outside,
+  ]);
 });
 
 test("five-minute headways do not cause a single live row to hide three trips", () => {
   const live = [row("JSQ", 10)];
   const scheduled = [5, 10, 15].map((min) => row("JSQ", min));
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [scheduled[0], live[0], scheduled[2]],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    scheduled[0],
+    live[0],
+    scheduled[2],
+  ]);
 });
 
 test("matching windows adapt to irregular headways and ignore other routes", () => {
@@ -149,46 +226,81 @@ test("matching windows adapt to irregular headways and ignore other routes", () 
     row("JSQ", 10),
     row("JSQ", 20),
   ];
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [live[0], scheduled[1], live[1], scheduled[3]],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    live[0],
+    scheduled[1],
+    live[1],
+    scheduled[3],
+  ]);
 });
 
 test("multiple live predictions within one window do not consume another trip", () => {
   const live = [row("JSQ", 9), row("JSQ", 11)];
   const scheduled = [5, 10, 15].map((min) => row("JSQ", min));
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [scheduled[0], ...live, scheduled[2]],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    scheduled[0],
+    ...live,
+    scheduled[2],
+  ]);
 });
 
 test("a past scheduled departure can match but cannot appear as a supplement", () => {
   const live = [row("JSQ", 0)];
   const scheduled = [-1, 3, 8, 13].map((min) => row("JSQ", min));
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [live[0], ...scheduled.slice(1)],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    live[0],
+    ...scheduled.slice(1),
+  ]);
 });
 
 test("unknown live ETAs do not suppress scheduled departures on the same line", () => {
   const live = [{ ...row("JSQ", 0), arrivesAt: null }];
   const scheduled = [5, 15, 25, 35].map((min) => row("JSQ", min));
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [...scheduled.slice(0, 3), ...live],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    ...scheduled.slice(0, 3),
+    ...live,
+  ]);
+});
+
+// Preserve: The line must be an exact color match for it to replace the
+// scheduled row.
+test("only an exact recognized line color can replace a scheduled departure", () => {
+  const direct = row("33S", 10);
+  const via = {
+    ...row("33S", 10, "JSQ-33S VIA HOB"),
+    color: "#4d92fb,#ff9900",
+  };
+  const liveWithColor = (color) => ({
+    ...row("33S", 10),
+    color,
+    line: lineCodeForColor(color),
+  });
+  for (const color of [null, "#abcdef", "#ff9901"]) {
+    const live = liveWithColor(color);
+    assert.deepEqual(
+      supplementDepartures([live], [direct, via], time),
+      color ? [live, direct, via] : [direct, via, live],
+    );
+  }
+  const live = liveWithColor("#ff9900");
+  assert.deepEqual(supplementDepartures([live], [direct, via], time), [
+    live,
+    via,
+  ]);
+  const combined = liveWithColor("#ff9900,#4d92fb");
+  assert.deepEqual(supplementDepartures([combined], [direct, via], time), [
+    combined,
+    direct,
+  ]);
 });
 
 test("an overnight train ten minutes late matches its forty-minute-headway scheduled trip", () => {
   const live = [row("33S", 20)];
   const scheduled = [row("33S", 11), row("33S", 51)];
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [live[0], scheduled[1]],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    live[0],
+    scheduled[1],
+  ]);
 });
 
 test("a departure on the next service day is not limited to 24 hours ahead", () => {
@@ -237,10 +349,12 @@ test("expired departures cannot fill the board or resurrect their matched schedu
   ];
   // The expired JSQ train suppresses the 1-minute schedule; only visible rows
   // count.
-  assert.deepEqual(
-    supplementDepartures(live, scheduled, (train) => train.line, time),
-    [live[1], live[2], scheduled[2], scheduled[3]],
-  );
+  assert.deepEqual(supplementDepartures(live, scheduled, time), [
+    live[1],
+    live[2],
+    scheduled[2],
+    scheduled[3],
+  ]);
 });
 
 test("a recent timetable match corroborates the entire line until the prediction expires", () => {
@@ -271,34 +385,39 @@ test("a recent timetable match corroborates the entire line until the prediction
     HOB: { departures: [{ ...row("WTC", 20, "HOB-WTC"), updatedAt: time }] },
     NEW: { departures: [{ ...row("33S", 20), updatedAt: time }] },
   };
-  const routeOf = (train) => train.line;
   assert.deepEqual(
-    [...corroboratedLines(stations, timetable, routeOf, time)],
+    [...corroboratedLines(stations, timetable, time)],
     [["JSQ-33S", time + 5 * 60_000]],
   );
   assert.equal(
-    corroboratedLines(stations, timetable, routeOf, time + 4 * 60_000).has(
-      "JSQ-33S",
-    ),
+    corroboratedLines(stations, timetable, time + 4 * 60_000).has("JSQ-33S"),
     true,
   );
   assert.equal(
-    corroboratedLines(stations, timetable, routeOf, time + 5 * 60_000).size,
+    corroboratedLines(stations, timetable, time + 5 * 60_000).size,
     0,
   );
   assert.equal(
-    corroboratedLines(stations, timetable, () => undefined, time).size,
+    corroboratedLines(
+      {
+        NEW: {
+          departures: [{ ...stations.NEW.departures[0], line: undefined }],
+        },
+      },
+      timetable,
+      time,
+    ).size,
     0,
   );
   const recentlyDeparted = {
     NEW: { departures: [{ ...row("33S", -4), updatedAt: time - 4 * 60_000 }] },
   };
   assert.deepEqual(
-    [...corroboratedLines(recentlyDeparted, timetable, routeOf, time)],
+    [...corroboratedLines(recentlyDeparted, timetable, time)],
     [["JSQ-33S", time + 60_000]],
   );
   assert.equal(
-    corroboratedLines(recentlyDeparted, timetable, routeOf, time + 60_000).size,
+    corroboratedLines(recentlyDeparted, timetable, time + 60_000).size,
     0,
   );
 });

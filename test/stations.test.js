@@ -6,6 +6,7 @@ import {
   directionFilterDiffers,
   directionFilterName,
   extendStationRange,
+  lineCodeForColor,
   lines,
   matchesDirectedServices,
   servicesAtStation,
@@ -206,4 +207,26 @@ test("direction selections extend to other stations on the same services", () =>
   assert(!knownMatch("NWK"));
   assert(matchesDirectedServices(north, "WTC", "unrecognized"));
   assert(matchesDirectedServices(north, undefined, undefined));
+});
+
+test("line colors identify only explicitly defined services", () => {
+  assert.equal(lineCodeForColor("#65c100"), "HOB-WTC");
+  assert.equal(lineCodeForColor("#ff9900"), "JSQ-33S");
+  assert.equal(lineCodeForColor("#d93a30"), "NWK-WTC");
+  assert.equal(lineCodeForColor("#4d92fb"), "HOB-33S");
+  assert.equal(lineCodeForColor("#4d92fb,#ff9900"), "JSQ-33S VIA HOB");
+  assert.equal(lineCodeForColor("#ff9900,#4d92fb"), "JSQ-33S VIA HOB");
+  assert.equal(lineCodeForColor("#63aa13"), undefined);
+  assert.equal(lineCodeForColor("#abcdef"), undefined);
+  assert.equal(lineCodeForColor(null), undefined);
+});
+
+test("every physical edge has headings in both directions", () => {
+  for (const { stops } of lines)
+    for (let i = 1; i < stops.length; i++) {
+      assert(departureDirection(stops[i - 1], stops[i], stops));
+      assert(departureDirection(stops[i], stops[i - 1], stops));
+    }
+  assert.equal(departureDirection("GRV", "NEW", ["GRV", "NEW"]), "right");
+  assert.equal(departureDirection("NEW", "GRV", ["GRV", "NEW"]), "down");
 });

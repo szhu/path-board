@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { feeds } from "../src/feeds.js";
+import { feeds } from "../src/data/feeds.js";
 import { proxyUrl } from "../src/proxy.js";
 
 function proxy(url) {
