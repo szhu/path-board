@@ -1,146 +1,36 @@
 import { constants } from "./constants.js";
-import { columns, layout } from "./data/map.js";
+import {
+  columnSides,
+  columns,
+  edgeLaneEnds,
+  labelPlacement,
+  layout,
+  mapColors,
+  mapEdgePoints,
+} from "./data/map.js";
 import {
   adjacentStations,
   extendStationRange,
+  lines,
   routeEdges,
-  routes,
   setRangeLabel,
+  stationGroups,
   stationNames,
 } from "./stations.js";
 
-const routeColors = ["#c44339", "#4d8d27", "#d4860d", "#2c74b8"];
-
 function routeSegments() {
   const segments = new Map();
-  // Left-to-right lane order facing Manhattan, including where branches join.
-
-  // Preserve: At Exchange Place, the red and green were crossing over
-  // unnecessarily. Swapping the order at WTC–Exchange keeps the green line on
-  // the inside during the turn northwards.
-  for (const i of [1, 3, 2, 0]) {
-    const route = routes[i];
+  for (const [id, color] of mapColors) {
+    const route = lines.find((line) => line.scheduleId === id).stops;
     for (const edge of routeEdges(route)) {
       const key = edge.join("/");
       if (!segments.has(key)) segments.set(key, []);
-      segments.get(key).push(routeColors[i]);
+      segments.get(key).push(color);
     }
   }
   return segments;
 }
 
-// Preserve: Have curved turns instead of angles where possible. Make the curves
-// as large as possible without messing up alignment of things that should be in
-// a row.
-
-// Draw the major route bends, not a separate decorative S-curve at every
-// station.
-function cubicPoints(start, c, d, end) {
-  return Array.from({ length: 33 }, (_, i) => {
-    const t = i / 32,
-      k = 1 - t;
-    return [0, 1].map(
-      (j) =>
-        k * k * k * start[j] +
-        3 * k * k * t * c[j] +
-        3 * k * t * t * d[j] +
-        t * t * t * end[j],
-    );
-  });
-}
-function arcPoints(angle, point) {
-  return Array.from({ length: 33 }, (_, i) => point((angle * i) / 32));
-}
-function joinPoints(...pieces) {
-  const joined = [];
-  for (const piece of pieces)
-    for (const point of piece) {
-      const last = joined.at(-1);
-      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1e-7)
-        joined.push(point);
-    }
-  return joined;
-}
-
-export function mapEdgePoints(key, points) {
-  const [a, b] = key.split("/");
-  const start = points.get(a),
-    end = points.get(b);
-  const [ax, ay] = start,
-    [bx, by] = end,
-    dx = bx - ax,
-    dy = by - ay;
-
-  // Hoboken is a stub terminal: turn west, then green continues straight south
-  // and blue doubles back into the uptown crossing.
-  if (key === "HOB/NEW") {
-    const r = Math.min(-dx, dy);
-    const arc = arcPoints(Math.PI / 2, (t) => [
-      ax - r * Math.sin(t),
-      ay + r * (1 - Math.cos(t)),
-    ]);
-    return joinPoints(arc, [end]);
-  }
-
-  // Blue and orange use the same eastward corridor and Manhattan turn. Their
-  // lanes are separated by the normal offsets below.
-  if (key === "HOB/CHR" || key === "NEW/CHR") {
-    const [hx, hy] = points.get("HOB"),
-      [nx, ny] = points.get("NEW");
-    const r = Math.min((bx - hx) * 0.32, (ny - by) * 0.25);
-    const crossY = by + r;
-    const last = arcPoints(Math.PI / 2, (t) => [
-      bx - r + r * Math.sin(t),
-      by + r * Math.cos(t),
-    ]);
-    if (key === "HOB/CHR") {
-      const rx = Math.max(3, hx - nx - 8),
-        ry = (crossY - hy) / 2;
-      const u = arcPoints(Math.PI, (t) => [
-        hx - rx * Math.sin(t),
-        hy + ry * (1 - Math.cos(t)),
-      ]);
-      return joinPoints(u, last);
-    }
-    const nr = Math.min((ay - crossY) * 0.75, (hx - ax) * 0.9);
-    const corner = arcPoints(Math.PI / 2, (t) => [
-      ax + nr * (1 - Math.cos(t)),
-      crossY + nr * (1 - Math.sin(t)),
-    ]);
-    return joinPoints([start], corner, last);
-  }
-  if (key === "JSQ/GRV")
-    return cubicPoints(
-      start,
-      [ax, ay + dy * 0.68],
-      [ax + dx * 0.28, by - dy * 0.04],
-      end,
-    );
-  if (key === "GRV/NEW")
-    return cubicPoints(start, [ax + dx * 0.8, ay], [bx, ay + dy * 0.45], end);
-  if (key === "NEW/EXP") {
-    const [wx, wy] = points.get("WTC");
-    // Meet the straight red/green WTC approach tangentially.
-    const run = dx * 0.65;
-    return cubicPoints(
-      start,
-      [ax, ay + dy * 0.62],
-      [bx - run, by - (run * (wy - by)) / (wx - bx)],
-      end,
-    );
-  }
-  return [start, end];
-}
-
-// Around the river crossings, neighboring routes retain distinct, parallel
-// lanes even where their station-to-station edges differ.
-const edgeLaneEnds = {
-  "GRV/NEW": [-2.5, -2.5],
-  "HOB/CHR": [-2.5, -2.5],
-  "HOB/NEW": [2.5, 2.5],
-  "NEW/CHR": [2.5, 2.5],
-  "NEW/EXP": [-2.5, -2.5],
-};
 function lanePoints(points, startOffset, endOffset) {
   return points.map(([x, y], i) => {
     const [ax, ay] = points[Math.max(i - 1, 0)],
@@ -210,6 +100,12 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   const main = document.querySelector("main");
   const diagram = document.querySelector("#map-diagram");
   const canvas = diagram.querySelector("canvas");
+  const regions = dialog.querySelector(".map-regions");
+  for (const [region] of stationGroups) {
+    const label = document.createElement("span");
+    label.textContent = region;
+    regions.append(label);
+  }
   const status = document.querySelector("#map-status");
   const buttons = new Map();
   const segments = routeSegments();
@@ -373,15 +269,9 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "map-station";
-    button.dataset.side =
-      side === "grove" ? "west" : side === "terminal" ? "coast" : side;
+    button.dataset.side = columnSides[side] ?? side;
     button.dataset.station = code;
-    const labelPlacement = {
-      EXP: "below-left",
-      HOB: "above",
-      NEW: "below-right",
-    }[code];
-    if (labelPlacement) button.dataset.label = labelPlacement;
+    if (labelPlacement[code]) button.dataset.label = labelPlacement[code];
     button.style.setProperty("--row", row);
     button.style.left = left + "%";
     button.style.width = right - left + "%";

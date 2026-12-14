@@ -1,7 +1,7 @@
 import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import { constants } from "./src/constants.js";
-import { feeds } from "./src/feeds.js";
+import { feeds } from "./src/data/feeds.js";
 import { proxyRewrites } from "./src/proxy.js";
 
 const contentTypes = {

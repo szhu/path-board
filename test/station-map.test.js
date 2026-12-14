@@ -1,29 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  bindStationGesture,
-  mapEdgePoints,
-  stationHitAt,
-} from "../src/station-map.js";
+import { columns, layout, mapEdgePoints } from "../src/data/map.js";
+import { bindStationGesture, stationHitAt } from "../src/station-map.js";
 import { routeEdges, routes } from "../src/stations.js";
 
 function locations(width, height) {
   return new Map(
-    Object.entries({
-      "09S": [68, 3],
-      "14S": [68, 2],
-      "23S": [68, 1],
-      "33S": [68, 0],
-      "CHR": [68, 4],
-      "EXP": [55, 6 + 20 / 33],
-      "GRV": [35, 6],
-      "HAR": [29, 1.25],
-      "HOB": [57, 2.9],
-      "JSQ": [29, 4],
-      "NEW": [48, 5],
-      "NWK": [29, 0],
-      "WTC": [68, 7],
-    }).map(([k, [x, y]]) => [k, [(x * width) / 100, y * height]]),
+    layout.map(([code, row, side]) => [
+      code,
+      [(columns[side] * width) / 100, row * height],
+    ]),
   );
 }
 

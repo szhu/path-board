@@ -7,10 +7,11 @@ import {
 } from "./alerts.js";
 import { constants } from "./constants.js";
 import { countdown, predictionExpiry } from "./countdown.js";
+import { alertsPage, feeds } from "./data/feeds.js";
+import { timeZone } from "./data/path.js";
 import {
   beginFeedRequest,
   departureRefreshDelay,
-  feeds,
   waitForInitialData,
 } from "./feeds.js";
 import { bindPageScroll } from "./page-scroll.js";
@@ -29,6 +30,7 @@ import {
   directionFilterDiffers,
   directionFilterName,
   directionNames,
+  lineCodeForColor,
   lines,
   matchesDirectedServices,
   servicesInDirection,
@@ -85,7 +87,7 @@ const boards = new Map();
 const timeOptions = {
   hour: "numeric",
   minute: "2-digit",
-  timeZone: "America/New_York",
+  timeZone,
 };
 const timeFormat = new Intl.DateTimeFormat("en-US", timeOptions);
 const clockFormat = new Intl.DateTimeFormat("en-US", {
@@ -95,33 +97,8 @@ const clockFormat = new Intl.DateTimeFormat("en-US", {
 let data;
 let timetable;
 let scheduleCheckedAt = 0;
-let lineByColor = new Map();
 let alertLines = new Map();
 let alertStations = new Map();
-function identifyLines(stations) {
-  const candidates = new Map();
-  for (const [station, board] of Object.entries(stations)) {
-    for (const { target, color } of board?.departures ?? []) {
-      if (!color) continue;
-      const possible = lines.filter(
-        (line) => line.stops.includes(station) && line.ends.includes(target),
-      );
-      if (!possible.length) continue;
-      const previous = candidates.get(color) ?? lines;
-      candidates.set(
-        color,
-        previous.filter((line) => possible.includes(line)),
-      );
-    }
-  }
-  return new Map(
-    [...candidates]
-      .filter(([, matches]) => matches.length === 1)
-      .map(([color, [line]]) => [color, line.code])
-      .concat(lines.map((line) => [line.color, line.code])),
-  );
-}
-
 let failed = false;
 let reloading = false;
 let timeOffset = 0;
@@ -143,11 +120,7 @@ function filtersByDirection() {
 // Preserve: Tap a terminal stop to filter for it across all shown boards.
 function matchesFilter(train) {
   return filtersByDirection()
-    ? matchesDirectedServices(
-        filterServices,
-        train.target,
-        train.line ?? lineByColor.get(train.color),
-      )
+    ? matchesDirectedServices(filterServices, train.target, train.line)
     : train.target === destinationFilter;
 }
 
@@ -415,10 +388,6 @@ function restoreSelection() {
   render();
 }
 
-function lineVariable(code) {
-  return "--route-" + code.toLowerCase().replaceAll(" ", "-");
-}
-
 function routeFill(color) {
   const parts = color.split(",");
   return parts.length === 1
@@ -594,15 +563,7 @@ function renderBoard(board, code, now, healthyLines) {
     now,
     now - 2 * constants.scheduleMatchMs,
   ).filter((train) => !destinationFilter || matchesFilter(train));
-  const merged = supplementDepartures(
-    live,
-    scheduled,
-    (train) => lineByColor.get(train.color),
-    now,
-  ).map((train) => ({
-    ...train,
-    line: train.line ?? lineByColor.get(train.color),
-  }));
+  const merged = supplementDepartures(live, scheduled, now);
   const previous = board.departures ?? [];
   const mergedSignature = JSON.stringify(merged);
   if (board.mergedSignature !== mergedSignature) {
@@ -705,12 +666,7 @@ function scheduleDepartureRefresh() {
 function render() {
   if (reloading) return;
   const now = Date.now() + timeOffset;
-  const healthyLines = corroboratedLines(
-    data?.stations,
-    timetable,
-    (train) => lineByColor.get(train.color),
-    now,
-  );
+  const healthyLines = corroboratedLines(data?.stations, timetable, now);
   const displayed = selection.map((code) =>
     renderBoard(boards.get(code), code, now, healthyLines),
   );
@@ -759,6 +715,7 @@ function parseTrain(message) {
   return {
     arrivesAt: hasEta ? updated + seconds * 1000 : null,
     color,
+    line: lineCodeForColor(color),
     name,
     target: typeof target === "string" ? target : null,
     updatedAt: Number.isFinite(updated) ? updated : null,
@@ -839,16 +796,6 @@ async function loadDepartures(kind = "auto") {
     const next = parseDepartures(feed, Date.now() + offset);
     timeOffset = offset;
     data = next;
-    lineByColor = identifyLines(data.stations);
-    for (const line of lines) {
-      const color =
-        [...lineByColor].find(([, code]) => code === line.code)?.[0] ??
-        line.color;
-      document.documentElement.style.setProperty(
-        lineVariable(line.code),
-        routeFill(color),
-      );
-    }
     // Preserve: Display the time departures were last retrieved, rather than
     // the current time.
     clock.textContent = clockFormat.format(data.checkedAt) + " ET";
@@ -873,6 +820,7 @@ const alertsCaution = document.querySelector("#alerts-caution");
 const alertsPanel = document.querySelector("#alerts-panel");
 const alertsInfo = document.querySelector("#alerts-info");
 const alertsList = document.querySelector("#alerts-list");
+document.querySelector("#alerts-source").href = alertsPage;
 let alertSignature;
 let alertsCheckedAt;
 
@@ -911,19 +859,7 @@ async function revealAlerts() {
 
 const expandedAlerts = new Set();
 function alertMarker(line, state) {
-  const marker = routeMarkers(
-    line.color,
-    "",
-    { line: line.code, state },
-    false,
-  );
-  marker
-    .querySelector(".route")
-    .style.setProperty(
-      "--route",
-      "var(" + lineVariable(line.code) + ", " + routeFill(line.color) + ")",
-    );
-  return marker;
+  return routeMarkers(line.color, "", { line: line.code, state }, false);
 }
 
 function alertUpdate({ message, timestamp }) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { constants } from "../src/constants.js";
-import { feeds } from "../src/feeds.js";
+import { feeds } from "../src/data/feeds.js";
 import { proxyRewrites, proxyUrl } from "../src/proxy.js";
 
 const allowlist = proxyRewrites(Object.values(feeds));

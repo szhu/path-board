@@ -1,59 +1,29 @@
-export const stationGroups = {
-  "New Jersey": {
-    EXP: "Exchange Place",
-    GRV: "Grove Street",
-    HAR: "Harrison",
-    HOB: "Hoboken",
-    JSQ: "Journal Square",
-    NEW: "Newport",
-    NWK: "Newark",
-  },
-  "New York": {
-    "09S": "9th Street",
-    "14S": "14th Street",
-    "23S": "23rd Street",
-    "33S": "33rd Street",
-    "CHR": "Christopher Street",
-    "WTC": "World Trade Center",
-  },
-};
+import {
+  edgeHeadings,
+  lineDefinitions,
+  stationGroups,
+  terminalSetNames,
+} from "./data/path.js";
 
-export const stationNames = {
-  ...stationGroups["New Jersey"],
-  ...stationGroups["New York"],
-};
+export { stationGroups };
 
-// Regular services define the map; the overnight service follows existing
-// edges.
-export const lines = [
-  {
-    color: "#d93a30",
-    scheduleId: "RED",
-    stops: ["NWK", "HAR", "JSQ", "GRV", "EXP", "WTC"],
-  },
-  { color: "#63aa13", scheduleId: "GRE", stops: ["HOB", "NEW", "EXP", "WTC"] },
-  {
-    color: "#ff9900",
-    scheduleId: "YEL",
-    stops: ["JSQ", "GRV", "NEW", "CHR", "09S", "14S", "23S", "33S"],
-  },
-  {
-    color: "#4d92fb",
-    scheduleId: "BLU",
-    stops: ["HOB", "CHR", "09S", "14S", "23S", "33S"],
-  },
-  {
-    color: "#4d92fb,#ff9900",
-    components: ["BLU", "YEL"],
-    scheduleId: "ATW",
-    stops: ["JSQ", "GRV", "NEW", "HOB", "CHR", "09S", "14S", "23S", "33S"],
-    via: "HOB",
-  },
-].map((line) => {
+export const stationEntries = stationGroups.flatMap(([, stations]) => stations);
+
+export const stationNames = Object.fromEntries(stationEntries);
+
+// Regular services define the map; the combined service follows existing edges.
+export const lines = lineDefinitions.map((line) => {
   const ends = [line.stops[0], line.stops.at(-1)];
   return {
     ...line,
     code: ends.join("-") + (line.via ? " VIA " + line.via : ""),
+    color:
+      line.color ??
+      line.components
+        .map(
+          (id) => lineDefinitions.find((item) => item.scheduleId === id).color,
+        )
+        .join(","),
     ends,
   };
 });
@@ -61,6 +31,17 @@ export const lines = [
 export const routes = lines
   .filter((line) => !line.via)
   .map((line) => line.stops);
+
+function colorKey(color) {
+  return color?.split(",").sort().join(",");
+}
+const lineByColor = new Map(
+  lines.map((line) => [colorKey(line.color), line.code]),
+);
+
+export function lineCodeForColor(color) {
+  return lineByColor.get(colorKey(color));
+}
 
 // One graph, derived from the routes, shared by the map, drag and persistence.
 export function routeEdges(route) {
@@ -149,21 +130,20 @@ export function setRangeLabel(
   container.title = values.join("");
 }
 
-// Direction belongs to a directed physical edge, not to its service line.
-function edgeDirection(from, to) {
-  const ny = (code) => Object.hasOwn(stationGroups["New York"], code);
-  if (ny(from) !== ny(to)) return ny(to) ? "right" : "left";
-  if (ny(from)) {
-    const order = routes[3];
-    return order.indexOf(to) > order.indexOf(from) ? "up" : "down";
-  }
-  const coast = ["HOB", "NEW", "EXP"];
-  if (coast.includes(from) && coast.includes(to))
-    return coast.indexOf(to) > coast.indexOf(from) ? "down" : "up";
-  if (from === "NEW" && to === "GRV") return "down";
-  const order = ["NWK", "HAR", "JSQ", "GRV", "NEW", "EXP"];
-  return order.indexOf(to) > order.indexOf(from) ? "right" : "left";
-}
+const oppositeHeading = {
+  down: "up",
+  left: "right",
+  right: "left",
+  up: "down",
+};
+const headings = new Map(
+  edgeHeadings.flatMap(
+    ([a, b, forward, reverse = oppositeHeading[forward]]) => [
+      [a + "/" + b, forward],
+      [b + "/" + a, reverse],
+    ],
+  ),
+);
 
 export function departureDirection(station, target, route = null) {
   if (station === target || !Object.hasOwn(stationNames, station)) return;
@@ -172,17 +152,15 @@ export function departureDirection(station, target, route = null) {
     const from = stops.indexOf(station),
       to = stops.indexOf(target);
     if (from < 0 || to < 0 || from === to) continue;
-    directions.add(edgeDirection(station, stops[from + Math.sign(to - from)]));
+    directions.add(
+      headings.get(station + "/" + stops[from + Math.sign(to - from)]),
+    );
   }
   if (directions.size === 1) return directions.values().next().value;
 }
 
-const directedServices = lines.flatMap((route) =>
-  route.ends.map((target) => ({
-    line: route.code,
-    stops: route.stops,
-    target,
-  })),
+const directedServices = lines.flatMap((line) =>
+  line.ends.map((target) => ({ line: line.code, stops: line.stops, target })),
 );
 
 export function servicesAtStation(station) {
@@ -224,12 +202,6 @@ export const directionNames = {
   left: "Westbound",
   right: "Eastbound",
   up: "Northbound",
-};
-
-const terminalSetNames = {
-  "33S+WTC": "New York-bound",
-  "HOB+JSQ": "New Jersey-bound",
-  "HOB+NWK": "New Jersey-bound",
 };
 
 export function directionFilterName(direction, terminals, anchor) {

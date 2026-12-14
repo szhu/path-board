@@ -1,4 +1,5 @@
-import { lines, stationNames } from "./stations.js";
+import { alertStationAliases } from "./data/path.js";
+import { lines, stationEntries } from "./stations.js";
 
 function text(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -84,18 +85,29 @@ export function alertTitle(events) {
   return (count || "No") + " service alert" + (count === 1 ? "" : "s");
 }
 
+const viaTokens = lines
+  .filter((line) => line.via)
+  .flatMap((line) => [
+    line.via,
+    ...Object.keys(alertStationAliases).filter(
+      (alias) => alertStationAliases[alias] === line.via,
+    ),
+  ]);
+const viaPattern = viaTokens.length
+  ? "(?:\\s+VIA\\s+(?:" + viaTokens.join("|") + "))?"
+  : "";
+const linePattern = new RegExp(
+  "\\b[A-Z0-9]+\\s*[-–—]\\s*[A-Z0-9]+" + viaPattern + "\\b",
+  "g",
+);
+
 function mentionedLines(message) {
-  const codes = (
-    message
-      .toUpperCase()
-      .match(/\b[A-Z0-9]+\s*[-–—]\s*[A-Z0-9]+(?:\s+VIA\s+HOB(?:OKEN)?)?\b/g) ??
-    []
-  ).map((code) =>
+  const codes = (message.toUpperCase().match(linePattern) ?? []).map((code) =>
     code
       .replace(/[–—]/g, "-")
-      .replace(/\b33\b/g, "33S")
+      .replace(/\b[A-Z0-9]+\b/g, (token) => alertStationAliases[token] ?? token)
       .replace(/\s*-\s*/g, "-")
-      .replace(/\s+VIA\s+HOB(?:OKEN)?$/, " VIA HOB"),
+      .replace(/\s+VIA\s+/g, " VIA "),
   );
   return lines.filter(
     (line) =>
@@ -107,7 +119,7 @@ function mentionedLines(message) {
   );
 }
 
-const stationPatterns = Object.entries(stationNames).map(([code, name]) => {
+const stationPatterns = stationEntries.map(([code, name]) => {
   const label = name
     .replace(/^(\d+)(?:st|nd|rd|th)\b/i, "$1(?:st|nd|rd|th)?")
     .replace(/\bStreet$/i, "St(?:reet)?\\.?");

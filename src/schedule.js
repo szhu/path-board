@@ -1,5 +1,6 @@
 import { constants } from "./constants.js";
 import { departedExpiry, predictionExpiry } from "./countdown.js";
+import { gtfsStations, timeZone } from "./data/path.js";
 import { lines, stationNames } from "./stations.js";
 import { compareDepartures } from "./train-rows.js";
 
@@ -105,23 +106,28 @@ export function parseCSV(text) {
     : [];
 }
 
-function normalize(name) {
-  return (name ?? "")
-    .toLowerCase()
-    .replace(/\b(street|st\.?)(?=\s|$)/g, "st")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+// Preserve: Build a mapping for both stations and routes to both IDs and exact
+// names, and match if either matches.
+const stationByStopId = new Map(
+  Object.entries(gtfsStations).flatMap(([code, { ids }]) =>
+    ids.map((id) => [id, code]),
+  ),
+);
+const stationByStopName = new Map(
+  Object.entries(gtfsStations).map(([code, { name }]) => [name, code]),
+);
+const lineByScheduleId = new Map(lines.map((line) => [line.scheduleId, line]));
+const lineByScheduleName = new Map(
+  lines.map((line) => [line.scheduleName, line]),
+);
+
+function unambiguousMatch(...candidates) {
+  const matches = new Set(
+    candidates.filter((candidate) => candidate !== undefined),
+  );
+  if (matches.size === 1) return matches.values().next().value;
 }
-const nameCodes = Object.entries(stationNames).map(([code, name]) => [
-  normalize(name),
-  code,
-]);
-function stationCode(name) {
-  const value = normalize(name);
-  return nameCodes.find(
-    ([label]) => value === label || value.startsWith(label + " "),
-  )?.[1];
-}
+
 function serviceTime(string) {
   const [, hours, minutes, seconds] =
     /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(string ?? "") ?? [];
@@ -139,17 +145,25 @@ export function prepareTimetable(tables) {
   const stops = new Map(tables.stops.map((stop) => [stop.stop_id, stop]));
   const codeForStop = (id) => {
     const stop = stops.get(id);
-    return (
-      stationCode(stops.get(stop?.parent_station)?.stop_name) ??
-      stationCode(stop?.stop_name)
+    const parentId = stop?.parent_station;
+    return unambiguousMatch(
+      stationByStopId.get(id),
+      stationByStopName.get(stop?.stop_name),
+      stationByStopId.get(parentId),
+      stationByStopName.get(stops.get(parentId)?.stop_name),
     );
   };
-  const knownLines = new Map(lines.map((line) => [line.scheduleId, line]));
-  // Match GTFS route IDs, or their published short names if IDs change.
-  for (const route of tables.routes ?? []) {
-    const line = knownLines.get(route.route_short_name);
-    if (line) knownLines.set(route.route_id, line);
-  }
+  const routeNames = new Map(
+    (tables.routes ?? []).map((route) => [
+      route.route_id,
+      route.route_short_name,
+    ]),
+  );
+  const lineForRoute = (id) =>
+    unambiguousMatch(
+      lineByScheduleId.get(id),
+      lineByScheduleName.get(routeNames.get(id)),
+    );
   const trips = new Map(
     tables.trips.map((trip) => [trip.trip_id, { ...trip, times: [] }]),
   );
@@ -159,7 +173,7 @@ export function prepareTimetable(tables) {
     Object.keys(stationNames).map((code) => [code, []]),
   );
   for (const trip of trips.values()) {
-    const line = knownLines.get(trip.route_id);
+    const line = lineForRoute(trip.route_id);
     if (!line) continue;
     trip.times.sort(
       (a, b) => Number(a.stop_sequence) - Number(b.stop_sequence),
@@ -205,16 +219,15 @@ export function prepareTimetable(tables) {
   return { calendars, departures, exceptions };
 }
 
-const zone = "America/New_York";
 const dayFormat = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
   month: "2-digit",
-  timeZone: zone,
+  timeZone,
   year: "numeric",
 });
 const offsetFormat = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
-  timeZone: zone,
+  timeZone,
   timeZoneName: "longOffset",
 });
 const weekdays = [
@@ -285,21 +298,17 @@ export function upcomingScheduled(timetable, station, now, from = now) {
   return out.sort((a, b) => a.arrivesAt - b.arrivesAt);
 }
 
-function matchScheduledDepartures(live, scheduled, routeOf) {
+function matchScheduledDepartures(live, scheduled) {
   // A prediction belongs to its nearest compatible scheduled trip, within the
   // cap. The midpoint between two trips separates their matching windows.
   const matched = new Set();
   const matches = new Map();
   for (const train of live) {
-    if (!Number.isFinite(train.arrivesAt)) continue;
-    const route = routeOf(train);
+    if (!train.line || !Number.isFinite(train.arrivesAt)) continue;
     let nearest;
     let distance = Infinity;
     for (const candidate of scheduled) {
-      if (
-        train.target !== candidate.target ||
-        (route && route !== candidate.line)
-      )
+      if (train.target !== candidate.target || train.line !== candidate.line)
         continue;
       const difference = Math.abs(train.arrivesAt - candidate.arrivesAt);
       if (
@@ -327,13 +336,13 @@ function corroborationExpiry(train) {
 
 // Preserve: The simplest way is per line: did any upcoming or recent train on
 // this line get matched to the timetable?
-export function corroboratedLines(stations, timetable, routeOf, now) {
+export function corroboratedLines(stations, timetable, now) {
   const healthyUntil = new Map();
   if (!timetable) return healthyUntil;
   for (const [code, station] of Object.entries(stations ?? {})) {
     const live = station.departures.filter(
       (train) =>
-        routeOf(train) &&
+        train.line &&
         Number.isFinite(train.updatedAt) &&
         now < corroborationExpiry(train),
     );
@@ -347,7 +356,6 @@ export function corroboratedLines(stations, timetable, routeOf, now) {
     for (const [train, candidate] of matchScheduledDepartures(
       live,
       scheduled,
-      routeOf,
     )) {
       healthyUntil.set(
         candidate.line,
@@ -369,7 +377,6 @@ export function corroboratedLines(stations, timetable, routeOf, now) {
 export function supplementDepartures(
   live,
   scheduled,
-  routeOf,
   now,
   limit = constants.scheduledRowMinimum,
 ) {
@@ -377,9 +384,7 @@ export function supplementDepartures(
   const count = Math.max(0, limit - visible.length);
   if (!count) return visible;
 
-  const matched = new Set(
-    matchScheduledDepartures(live, scheduled, routeOf).values(),
-  );
+  const matched = new Set(matchScheduledDepartures(live, scheduled).values());
   const extras = scheduled
     .filter(
       (candidate) => candidate.arrivesAt >= now && !matched.has(candidate),

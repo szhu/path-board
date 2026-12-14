@@ -4,7 +4,7 @@ Keep the design connected to PATH's physical trains, stations, and signs.
 
 # Code
 
-Avoid unreviewed opinionated decisions. Simplify them or ask for review.
+Avoid unreviewed opinionated decisions. Simplify them or ask for review. Keep PATH-specific data in src/data/.
 
 Our formatters are strict (comments reflow as Markdown, keys get sorted). Verify anything formatting-sensitive after linting.
 
