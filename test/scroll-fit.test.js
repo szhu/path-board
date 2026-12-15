@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindPageScroll } from "../src/page-scroll.js";
 
-test("scroll locking adapts to both viewport and content changes", (t) => {
+test("scroll locking adapts to both viewport and content changes", () => {
   let locked;
   let contentChanged;
   const root = {
@@ -25,15 +25,6 @@ test("scroll locking adapts to both viewport and content changes", (t) => {
     },
     scrollY: 0,
   });
-  const previousWindow = globalThis.window;
-  const previousObserver = globalThis.ResizeObserver;
-  globalThis.window = viewport;
-  globalThis.ResizeObserver = viewport.ResizeObserver;
-  t.after(() => {
-    globalThis.window = previousWindow;
-    globalThis.ResizeObserver = previousObserver;
-  });
-
   bindPageScroll({ ownerDocument: document }, viewport);
   assert.equal(locked, true);
   root.scrollHeight = 500;

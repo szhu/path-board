@@ -167,3 +167,30 @@ test("unusable departure entries stay visible after valid rows", async (t) => {
   assert.equal(await rows.nth(4).locator(".eta").textContent(), "?");
   assert.equal(await rows.first().getAttribute("data-unconfirmed"), "");
 });
+
+test("rotating back to portrait restores the top before locking page scroll", async (t) => {
+  const messages = Array.from({ length: 4 }, (_, index) =>
+    message("World Trade Center", 120 + index * 60),
+  );
+  const { page } = await openBoard(t, {
+    query: "station=GRV&path=GRV%2CEXP",
+    reducedMotion: "no-preference",
+    results: [station("GRV", messages), station("EXP", messages)],
+  });
+  await page.waitForFunction(() =>
+    globalThis.document.documentElement.hasAttribute("data-fits-screen"),
+  );
+  await page.setViewportSize({ height: 390, width: 844 });
+  await page.waitForFunction(
+    () => !globalThis.document.documentElement.hasAttribute("data-fits-screen"),
+  );
+  await page.evaluate(() =>
+    globalThis.scrollTo(0, globalThis.document.documentElement.scrollHeight),
+  );
+  await page.waitForFunction(() => globalThis.scrollY > 0);
+  await page.setViewportSize({ height: 844, width: 390 });
+  await page.waitForFunction(() =>
+    globalThis.document.documentElement.hasAttribute("data-fits-screen"),
+  );
+  assert.equal(await page.evaluate(() => globalThis.scrollY), 0);
+});
