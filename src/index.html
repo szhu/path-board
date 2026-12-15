@@ -101,7 +101,7 @@
             aria-description="Switch between light and dark; pressed when using a fixed theme"
             aria-pressed="false"
           >
-            PATH
+            <span class="wordmark-path">PATH</span> Board
           </button>
         </h1>
         <button
@@ -188,12 +188,21 @@
           <div class="alerts-content">
             <p id="alerts-info">Loading alerts…</p>
             <ul id="alerts-list"></ul>
-            <a id="alerts-source">PATH alerts</a>
           </div>
         </div>
       </section>
       <p class="app-note">
-        Unofficial app. Time estimates may be inaccurate.
+        This is an unofficial app. Times may be inaccurate.
+        <span class="official-links">
+          Official links:
+          <a href="https://www.panynj.gov/path/en/index.html"
+            >live departures</a
+          >
+          ·
+          <a href="https://www.panynj.gov/path/en/alerts.html"
+            >service alerts</a
+          >
+        </span>
         <span id="prediction-note" hidden></span>
       </p>
       <noscript

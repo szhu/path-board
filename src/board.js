@@ -8,7 +8,7 @@ import {
 } from "./alerts.js";
 import { constants } from "./constants.js";
 import { countdown, predictionExpiry } from "./countdown.js";
-import { alertsPage, feeds } from "./data/feeds.js";
+import { feeds } from "./data/feeds.js";
 import { timeZone } from "./data/path.js";
 import {
   beginFeedRequest,
@@ -821,7 +821,6 @@ const alertsCaution = document.querySelector("#alerts-caution");
 const alertsPanel = document.querySelector("#alerts-panel");
 const alertsInfo = document.querySelector("#alerts-info");
 const alertsList = document.querySelector("#alerts-list");
-document.querySelector("#alerts-source").href = alertsPage;
 let alertSignature;
 let alertsCheckedAt;
 
