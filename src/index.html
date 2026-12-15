@@ -126,37 +126,39 @@
           ></span>
         </button>
       </div>
-      <div id="destination-filter" hidden>
-        <div class="destination-filter-choice">
-          <span id="destination-filter-label" role="status"></span>
-          <button
-            id="switch-destination-mode"
-            type="button"
-            aria-label="Filter by direction"
-            hidden
-          >
-            <svg
-              viewBox="0 0 20 16"
-              width="18"
-              height="15"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+      <div class="filter-slot">
+        <div id="destination-filter" hidden>
+          <div class="destination-filter-choice">
+            <span id="destination-filter-label" role="status"></span>
+            <button
+              id="switch-destination-mode"
+              type="button"
+              aria-label="Filter by direction"
+              hidden
             >
-              <path d="M2 5h15l-3-3M18 11H3l3 3" />
-            </svg>
+              <svg
+                viewBox="0 0 20 16"
+                width="18"
+                height="15"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M2 5h15l-3-3M18 11H3l3 3" />
+              </svg>
+            </button>
+          </div>
+          <button
+            id="clear-destination"
+            type="button"
+            aria-label="Clear destination filter"
+          >
+            Clear ×
           </button>
         </div>
-        <button
-          id="clear-destination"
-          type="button"
-          aria-label="Clear destination filter"
-        >
-          Clear ×
-        </button>
       </div>
       <div class="station-boards"></div>
 
