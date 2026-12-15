@@ -1,0 +1,153 @@
+export const columns = {
+  coast: 48,
+  east: 68,
+  grove: 35,
+  middle: 55,
+  terminal: 57,
+  west: 29,
+};
+
+// Exchange lies directly on the Grove–WTC diagonal.
+const exchangeRow =
+  6 + (columns.middle - columns.grove) / (columns.east - columns.grove);
+
+// Keep stations in map-reading order for keyboard navigation.
+export const layout = [
+  ["NWK", 0, "west"],
+  ["33S", 0, "east"],
+  ["HAR", 1.25, "west"],
+  ["23S", 1, "east"],
+  ["14S", 2, "east"],
+  ["HOB", 2.9, "terminal"],
+  ["09S", 3, "east"],
+  ["JSQ", 4, "west"],
+  ["CHR", 4, "east"],
+  ["NEW", 5, "coast"],
+  ["GRV", 6, "grove"],
+  ["EXP", exchangeRow, "middle"],
+  ["WTC", 7, "east"],
+];
+
+// Lane order and map colors, independent of the departure board's line colors.
+export const mapColors = [
+  ["GRE", "#4d8d27"],
+  ["BLU", "#2c74b8"],
+  ["YEL", "#d4860d"],
+  ["RED", "#c44339"],
+];
+
+export const labelPlacement = {
+  EXP: "below-left",
+  HOB: "above",
+  NEW: "below-right",
+};
+
+export const columnSides = { grove: "west", terminal: "coast" };
+
+// Draw the major route bends, not a separate decorative S-curve at every station.
+function cubicPoints(start, c, d, end) {
+  return Array.from({ length: 33 }, (_, i) => {
+    const t = i / 32,
+      k = 1 - t;
+    return [0, 1].map(
+      (j) =>
+        k * k * k * start[j] +
+        3 * k * k * t * c[j] +
+        3 * k * t * t * d[j] +
+        t * t * t * end[j],
+    );
+  });
+}
+function arcPoints(angle, point) {
+  return Array.from({ length: 33 }, (_, i) => point((angle * i) / 32));
+}
+function joinPoints(...pieces) {
+  const joined = [];
+  for (const piece of pieces)
+    for (const point of piece) {
+      const last = joined.at(-1);
+      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1e-7)
+        joined.push(point);
+    }
+  return joined;
+}
+
+export function mapEdgePoints(key, points) {
+  const [a, b] = key.split("/");
+  const start = points.get(a),
+    end = points.get(b);
+  const [ax, ay] = start,
+    [bx, by] = end,
+    dx = bx - ax,
+    dy = by - ay;
+
+  // Hoboken is a stub terminal: turn west, then green continues straight
+  // south and blue doubles back into the uptown crossing.
+  if (key === "HOB/NEW") {
+    const r = Math.min(-dx, dy);
+    const arc = arcPoints(Math.PI / 2, (t) => [
+      ax - r * Math.sin(t),
+      ay + r * (1 - Math.cos(t)),
+    ]);
+    return joinPoints(arc, [end]);
+  }
+
+  // Blue and orange use the same eastward corridor and Manhattan turn.
+  // Their lanes are separated by the normal offsets below.
+  if (key === "HOB/CHR" || key === "NEW/CHR") {
+    const [hx, hy] = points.get("HOB"),
+      [nx, ny] = points.get("NEW");
+    const r = Math.min((bx - hx) * 0.32, (ny - by) * 0.25);
+    const crossY = by + r;
+    const last = arcPoints(Math.PI / 2, (t) => [
+      bx - r + r * Math.sin(t),
+      by + r * Math.cos(t),
+    ]);
+    if (key === "HOB/CHR") {
+      const rx = Math.max(3, hx - nx - 8),
+        ry = (crossY - hy) / 2;
+      const u = arcPoints(Math.PI, (t) => [
+        hx - rx * Math.sin(t),
+        hy + ry * (1 - Math.cos(t)),
+      ]);
+      return joinPoints(u, last);
+    }
+    const nr = Math.min((ay - crossY) * 0.75, (hx - ax) * 0.9);
+    const corner = arcPoints(Math.PI / 2, (t) => [
+      ax + nr * (1 - Math.cos(t)),
+      crossY + nr * (1 - Math.sin(t)),
+    ]);
+    return joinPoints([start], corner, last);
+  }
+  if (key === "JSQ/GRV")
+    return cubicPoints(
+      start,
+      [ax, ay + dy * 0.68],
+      [ax + dx * 0.28, by - dy * 0.04],
+      end,
+    );
+  if (key === "GRV/NEW")
+    return cubicPoints(start, [ax + dx * 0.8, ay], [bx, ay + dy * 0.45], end);
+  if (key === "NEW/EXP") {
+    const [wx, wy] = points.get("WTC");
+    // Meet the straight red/green WTC approach tangentially.
+    const run = dx * 0.65;
+    return cubicPoints(
+      start,
+      [ax, ay + dy * 0.62],
+      [bx - run, by - (run * (wy - by)) / (wx - bx)],
+      end,
+    );
+  }
+  return [start, end];
+}
+
+// Around the river crossings, neighboring routes retain distinct, parallel
+// lanes even where their station-to-station edges differ.
+export const edgeLaneEnds = {
+  "GRV/NEW": [-2.5, -2.5],
+  "HOB/CHR": [-2.5, -2.5],
+  "HOB/NEW": [2.5, 2.5],
+  "NEW/CHR": [2.5, 2.5],
+  "NEW/EXP": [-2.5, -2.5],
+};
