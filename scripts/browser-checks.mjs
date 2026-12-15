@@ -194,3 +194,97 @@ test("rotating back to portrait restores the top before locking page scroll", as
   );
   assert.equal(await page.evaluate(() => globalThis.scrollY), 0);
 });
+
+test("filter changes animate the board and reveal rows without sliding unrelated trains in", async (t) => {
+  const messages = [
+    ["WTC", "World Trade Center", "D93A30"],
+    ["33S", "33rd Street", "FF9900"],
+    ["WTC", "World Trade Center", "D93A30"],
+    ["33S", "33rd Street", "FF9900"],
+    ["WTC", "World Trade Center", "D93A30"],
+  ].map(([target, name, color], index) =>
+    message(name, 60 * (index + 1), color, initialTime.toISOString(), target),
+  );
+  const { page } = await openBoard(t, {
+    reducedMotion: "no-preference",
+    results: [station("GRV", messages)],
+  });
+  await page.locator(".train").nth(4).waitFor();
+
+  // Inspect the actual browser animations immediately after the interaction,
+  // independent of how quickly Chromium renders individual frames.
+  async function clickAndInspect(selector) {
+    return page
+      .locator(selector)
+      .first()
+      .evaluate((element) => {
+        element.click();
+        const document = element.ownerDocument;
+        const keyframes = (node) =>
+          node
+            .getAnimations()
+            .flatMap((animation) => animation.effect.getKeyframes());
+        const outsideRows = [...document.querySelectorAll(".train")].filter(
+          (row) => {
+            const bounds = row.getBoundingClientRect();
+            return (
+              bounds.top >
+                row.closest(".unit").getBoundingClientRect().bottom &&
+              bounds.bottom < document.documentElement.clientHeight
+            );
+          },
+        );
+        return {
+          escapedRows: outsideRows.filter((row) => {
+            const bounds = row.getBoundingClientRect();
+            return row.contains(
+              document.elementFromPoint(
+                bounds.x + bounds.width / 2,
+                bounds.y + bounds.height / 2,
+              ),
+            );
+          }).length,
+          filter: keyframes(document.querySelector(".filter-slot")),
+          outsideRows: outsideRows.length,
+          rows: [...document.querySelectorAll(".train")].map((row) => ({
+            frames: keyframes(row),
+            target: row.querySelector(".destination").dataset.target,
+          })),
+        };
+      });
+  }
+
+  const filtered = await clickAndInspect('.destination[data-target="33S"]');
+  assert.deepEqual(
+    filtered.rows.map((row) => row.target),
+    ["33S", "33S"],
+  );
+  assert.ok(filtered.filter.length > 0);
+  assert.equal(filtered.filter[0].height, "0px");
+  assert.ok(parseFloat(filtered.filter.at(-1).height) > 0);
+  await page
+    .locator(".filter-slot")
+    .evaluate((slot) =>
+      Promise.all(slot.getAnimations().map((animation) => animation.finished)),
+    );
+
+  const cleared = await clickAndInspect("#clear-destination");
+  assert.deepEqual(
+    cleared.rows.map((row) => row.target),
+    messages.map((message) => message.target),
+  );
+  assert.ok(cleared.outsideRows > 0);
+  assert.equal(cleared.escapedRows, 0);
+  assert.ok(cleared.filter.length > 0);
+  assert.equal(cleared.filter.at(-1).height, "0px");
+  for (const row of cleared.rows.filter((row) => row.target === "WTC")) {
+    assert.ok(row.frames.length > 0);
+    assert.ok(row.frames.every((frame) => !frame.transform));
+  }
+  assert.ok(
+    cleared.rows.some(
+      (row) =>
+        row.target === "33S" && row.frames.some((frame) => frame.transform),
+    ),
+  );
+});

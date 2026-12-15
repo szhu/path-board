@@ -67,6 +67,7 @@ const mapDialog = document.querySelector("#station-map");
 const primaryName = document.querySelector("#primary-name");
 const template = document.querySelector("#station-board");
 const filterBar = document.querySelector("#destination-filter");
+const filterSlot = filterBar.parentElement;
 const filterLabel = document.querySelector("#destination-filter-label");
 const switchDestinationMode = document.querySelector(
   "#switch-destination-mode",
@@ -119,10 +120,14 @@ function filtersByDirection() {
 }
 
 // Preserve: Tap a terminal stop to filter for it across all shown boards.
-function matchesFilter(train) {
-  return filtersByDirection()
-    ? matchesDirectedServices(filterServices, train.target, train.line)
-    : train.target === destinationFilter;
+function matchesFilter(
+  train,
+  terminal = destinationFilter,
+  services = filtersByDirection() ? filterServices : null,
+) {
+  return services
+    ? matchesDirectedServices(services, train.target, train.line)
+    : train.target === terminal;
 }
 
 let boardTransition;
@@ -200,32 +205,53 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
   }
 }
 
+// Preserve: Instead of flashing the entire set of charts when toggling the
+// filter, just animate the lines. Animate the boards moving down to accommodate
+// the filter UI.
+function applyDestinationFilter(code, direction, anchor, mode = filterMode) {
+  const previousTerminal = destinationFilter;
+  const previousServices = filtersByDirection() ? filterServices : null;
+  const oldHeight = filterSlot.getBoundingClientRect().height;
+  for (const animation of filterSlot.getAnimations()) animation.cancel();
+  filterMode = mode;
+  setDestinationFilter(code, direction, anchor, true);
+  render(
+    (train) =>
+      !previousTerminal ||
+      matchesFilter(train, previousTerminal, previousServices),
+  );
+  const height = filterSlot.getBoundingClientRect().height;
+  if (!reducedMotion.matches && !boardTransition && oldHeight !== height) {
+    filterSlot.animate(
+      [
+        { height: oldHeight + "px", overflow: "clip" },
+        { height: height + "px", overflow: "clip" },
+      ],
+      rowMotion,
+    );
+  }
+}
+
 function changeDestination(code, direction, anchor, fromKeyboard) {
   const previous = destinationFilter;
-  animateBoardChange(() => {
-    setDestinationFilter(code, direction, anchor, true);
-    render();
-    if (fromKeyboard) {
-      const focus = destinationFilter
-        ? clearDestination
-        : (document.querySelector(
-            '.destination[data-target="' + CSS.escape(previous) + '"]',
-          ) ?? mapTrigger);
-      focus.focus({ preventScroll: true });
-    }
-  });
+  applyDestinationFilter(code, direction, anchor);
+  if (fromKeyboard) {
+    const focus = destinationFilter
+      ? clearDestination
+      : (document.querySelector(
+          '.destination[data-target="' + CSS.escape(previous) + '"]',
+        ) ?? mapTrigger);
+    focus.focus({ preventScroll: true });
+  }
 }
 
 clearDestination.addEventListener("click", (event) =>
   changeDestination("", "", "", !event.detail),
 );
-switchDestinationMode.addEventListener("click", () =>
-  animateBoardChange(() => {
-    filterMode = filtersByDirection() ? "terminal" : "direction";
-    setDestinationFilter(destinationFilter, filterHeading, filterStation, true);
-    render();
-  }),
-);
+switchDestinationMode.addEventListener("click", () => {
+  const mode = filtersByDirection() ? "terminal" : "direction";
+  applyDestinationFilter(destinationFilter, filterHeading, filterStation, mode);
+});
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -513,27 +539,50 @@ const rowMotion = {
   easing: "ease-in-out",
 };
 
-function animateRefreshedRows(board, rows, before, oldHeight) {
+function animateTrainRows(board, rows, before, oldHeight, previousFilterKeys) {
+  const unit = board.unit.getBoundingClientRect();
   const top = board.list.getBoundingClientRect().top;
-  for (const row of rows) {
+  const firstTrailing = previousFilterKeys
+    ? rows.findLastIndex((row) => before.has(row.dataset.rowKey)) + 1
+    : rows.length;
+  const trailing = rows
+    .slice(firstTrailing)
+    .find((row) => previousFilterKeys.has(row.dataset.rowKey))
+    ?.getBoundingClientRect();
+  // Preserve: The later ones should slide in from the bottom, clipped by the
+  // board.
+
+  // Keep the entering tail together below the old clipping edge.
+  const trailingOffset = trailing
+    ? Math.max(
+        trailing.height,
+        unit.top + oldHeight - board.unit.clientTop - trailing.top,
+      )
+    : 0;
+  for (const [index, row] of rows.entries()) {
     if (!row.getClientRects().length) continue;
     const oldTop = before.get(row.dataset.rowKey);
-    if (oldTop === undefined)
+    const slidesFromBottom =
+      index >= firstTrailing && previousFilterKeys.has(row.dataset.rowKey);
+    if (oldTop === undefined && !slidesFromBottom) {
       row.animate(
-        [{ opacity: 0 }, { opacity: getComputedStyle(row).opacity }],
+        previousFilterKeys && index < firstTrailing
+          ? [{ clipPath: "inset(0 0 100% 0)" }, { clipPath: "inset(0)" }]
+          : [{ opacity: 0 }, { opacity: getComputedStyle(row).opacity }],
         rowMotion,
       );
-    else {
-      const offset = oldTop - (row.getBoundingClientRect().top - top);
-      if (Math.abs(offset) >= minAnimationMovementPx)
-        row.animate(
-          [
-            { transform: "translateY(" + offset + "px)" },
-            { transform: "none" },
-          ],
-          rowMotion,
-        );
+      continue;
     }
+
+    const offset =
+      oldTop === undefined
+        ? trailingOffset
+        : oldTop - (row.getBoundingClientRect().top - top);
+    if (Math.abs(offset) >= minAnimationMovementPx)
+      row.animate(
+        [{ transform: "translateY(" + offset + "px)" }, { transform: "none" }],
+        rowMotion,
+      );
   }
   const height = board.unit.getBoundingClientRect().height;
   if (Math.abs(oldHeight - height) >= minAnimationMovementPx) {
@@ -544,7 +593,7 @@ function animateRefreshedRows(board, rows, before, oldHeight) {
   }
 }
 
-function renderBoard(board, code, now, healthyLines) {
+function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
   let nextChangeAt = Infinity;
   const level = alertStations.get(code) ?? "";
   board.stationBadge.hidden = !level;
@@ -625,6 +674,7 @@ function renderBoard(board, code, now, healthyLines) {
         if (row.getClientRects().length)
           before.set(row.dataset.rowKey, row.getBoundingClientRect().top - top);
       }
+      for (const animation of board.unit.getAnimations()) animation.cancel();
     }
     board.signature = signature;
     board.station = code;
@@ -642,7 +692,19 @@ function renderBoard(board, code, now, healthyLines) {
     board.list.hidden = !trains.length;
     board.empty.hidden = !notice;
     board.empty.textContent = notice;
-    if (animate) animateRefreshedRows(board, rows, before, oldHeight);
+    if (animate) {
+      // Preserve: Only render outside of the window the ones that pass the
+      // current filter criteria. Otherwise when clearing a filter some rows
+      // slide from the bottom when they should just appear.
+      const previousFilterKeys = matchesPreviousFilter
+        ? new Set(
+            trains
+              .filter((row) => matchesPreviousFilter(row.train))
+              .map((row) => row.rowKey),
+          )
+        : null;
+      animateTrainRows(board, rows, before, oldHeight, previousFilterKeys);
+    }
   }
   return { nextChangeAt, rows: trains };
 }
@@ -664,12 +726,18 @@ function scheduleDepartureRefresh() {
     );
 }
 
-function render() {
+function render(matchesPreviousFilter) {
   if (reloading) return;
   const now = Date.now() + timeOffset;
   const healthyLines = corroboratedLines(data?.stations, timetable, now);
   const displayed = selection.map((code) =>
-    renderBoard(boards.get(code), code, now, healthyLines),
+    renderBoard(
+      boards.get(code),
+      code,
+      now,
+      healthyLines,
+      matchesPreviousFilter,
+    ),
   );
   const note = predictionDisclaimer(displayed.flatMap((board) => board.rows));
   if (predictionNote.textContent !== note) predictionNote.textContent = note;

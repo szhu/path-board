@@ -413,6 +413,9 @@ button.destination {
   border-radius: 3px;
   text-align: start;
 }
+.filter-slot {
+  display: flow-root;
+}
 #destination-filter {
   view-transition-name: destination-filter;
   display: flex;
