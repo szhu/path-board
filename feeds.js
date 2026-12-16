@@ -13,7 +13,8 @@ export function beginFeedRequest(url, kind = "auto") {
   const controller = new AbortController();
   slots.set(kind, controller);
   return {
-    // Only a successful request or the last failed request publishes its outcome.
+    // Only a successful request or the last failed request publishes its
+    // outcome.
     finish(success) {
       if (slots.get(kind) !== controller) return false;
       slots.delete(kind);

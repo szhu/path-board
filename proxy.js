@@ -1,5 +1,8 @@
 import proxyConfig from "./proxy-config.js";
 
+// Preserve: The proxy rewrite should mostly be done in a function such that if
+// this one shuts down and another one pops up tomorrow, we would only have to
+// change that function.
 export function proxyUrl(
   url,
   config = proxyConfig,
@@ -18,6 +21,9 @@ export function proxyUrl(
   switch (mode) {
     case "direct":
       return url;
+    // Preserve: Public inspection of how the app works should make it obvious
+    // that this proxy is simply working mechanically and tells us exactly what
+    // it is doing.
     case "same-origin": {
       const target = new URL(url);
       if (
@@ -49,7 +55,8 @@ export function fetchViaProxy(url, options) {
   return fetch(proxyUrl(url), options);
 }
 
-// Build an allowlist of exact upstream origins and paths, excluding query strings.
+// Build an allowlist of exact upstream origins and paths, excluding query
+// strings.
 export function proxyRewrites(urls) {
   return Object.fromEntries(
     urls.map((url) => {

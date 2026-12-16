@@ -1,3 +1,6 @@
+/* Preserve: Avoid double fades when colors inherit or depend on
+   other colors that are already transitioning. */
+
 /* One animated percentage drives all theme colors, including inherited
    text, SVG currentColor and gradients. No nested color transitions. */
 @property --theme-progress {
@@ -75,6 +78,8 @@
     color-mix(in srgb, var(--bg-dark), black 65%) var(--theme-progress)
   );
   /* Lead time for the iOS status bar tint. Reviewed 2026-12. */
+
+  /* Preserve: Make the status bar finish 75ms earlier than the backdrop. */
   --status-bar-lead: 75ms;
   --control-height: 44px;
   font-family:
@@ -100,6 +105,8 @@
 }
 * {
   box-sizing: border-box;
+  /* Preserve: Disable text selection on the page. It's interfering with
+  slower drags. */
   -webkit-user-select: none;
   user-select: none;
 }
@@ -143,6 +150,7 @@ body::before {
   transition: opacity var(--page-fade-duration) ease-out;
   pointer-events: none;
 }
+/* Preserve: Have the status bar match color when the station chooser is open. */
 :root[data-ios-standalone]:has(#station-map[open]) .status-bar-color {
   --shade-progress: 100%;
 }
@@ -168,6 +176,7 @@ button {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
+/* Preserve: Disable outlines when my last pointer action was touch. */
 :root[data-touch] :focus {
   outline: none;
 }
@@ -192,6 +201,7 @@ h1 {
   gap: 5px 13px;
   margin: 0;
 }
+/* Preserve: Make sure the letters don’t run into each other. */
 .wordmark {
   display: inline-block;
   padding-block: 0;
@@ -334,6 +344,7 @@ h2 {
   position: relative;
   display: grid;
 }
+/* Preserve: Always make the caution badge bottom right instead of top right. */
 .route-alert-badge {
   position: absolute;
   inset: 50% auto auto -7px;
@@ -499,6 +510,9 @@ button.destination {
   font-variant-numeric: tabular-nums;
 }
 .train[data-unconfirmed] {
+  /* Preserve: Apply opacity to the entire unconfirmed row, including its route
+  dots and symbols. */
+
   /* Opacity for unconfirmed departures. Reviewed 2026-12. */
   opacity: 0.45;
 }
@@ -631,6 +645,8 @@ button.destination {
 body:has(#station-map[open]) {
   overflow: hidden;
 }
+/* Preserve: Make sure that it's impossible for a selection to change the
+   layout, as this can move what's under the finger. */
 .map-heading {
   display: flex;
   justify-content: space-between;
@@ -705,6 +721,7 @@ body:has(#station-map[open]) {
   line-height: 1.1;
   -webkit-touch-callout: none;
 }
+/* Preserve: The dot color shouldn't change; it should be owned by the map. */
 .map-node {
   position: absolute;
   top: 50%;
@@ -716,6 +733,8 @@ body:has(#station-map[open]) {
   border-radius: 50%;
   background: var(--map-paper);
 }
+/* Preserve: Don't bold text for selections, it causes a text layout shift
+which is jarring. */
 .map-station-name {
   display: block;
   pointer-events: none;
@@ -821,6 +840,8 @@ body:has(#station-map[open]) {
   }
 }
 
+/* Preserve: Disable the iOS tap highlight and make sure that controls have
+their own :active state that is darkened. */
 :root {
   -webkit-tap-highlight-color: transparent;
 }
@@ -856,6 +877,8 @@ body:has(#station-map[open]) {
   grid-template-rows: 0fr;
   opacity: 0;
 }
+/* Preserve: Inset it a bit so that it aligns more optically to the other text.
+It doesn’t have to go in all the way. */
 .app-note {
   margin: 7px 8px 0;
   color: var(--muted);

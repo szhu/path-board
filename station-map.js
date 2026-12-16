@@ -1,21 +1,21 @@
-import {
-  columns,
-  layout,
-  mapColors,
-  labelPlacement,
-  columnSides,
-  mapEdgePoints,
-  edgeLaneEnds,
-} from "./data/map.js";
 import { constants } from "./constants.js";
 import {
+  columnSides,
+  columns,
+  edgeLaneEnds,
+  labelPlacement,
+  layout,
+  mapColors,
+  mapEdgePoints,
+} from "./data/map.js";
+import {
   adjacentStations,
+  extendStationRange,
   lines,
   routeEdges,
-  stationNames,
-  stationGroups,
-  extendStationRange,
   setRangeLabel,
+  stationGroups,
+  stationNames,
 } from "./stations.js";
 
 function routeSegments() {
@@ -52,6 +52,9 @@ function distanceToBox(x, y, { left, right, top, bottom }) {
   );
 }
 
+// Preserve: Directly inside the bounding box of the visible markup counts. If
+// within 30px, is it more than twice as close to the closest bounding box of
+// the selected one versus the second closest one?
 export function stationHitAt(x, y, markup) {
   const [closest, second] = [...markup]
     .map(([code, boxes]) => ({
@@ -124,6 +127,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   let pressedBackdrop = false;
   let returnFocus;
 
+  // Preserve: Allow me to tap outside the map selector to close.
   document.addEventListener(
     "pointerdown",
     (event) => {
@@ -150,6 +154,8 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   });
 
   function renderSelection() {
+    // Preserve: As soon as I start making a selection, the previous selection
+    // shouldn't be indicated anymore.
     const selected = preview ? preview.range : selection;
     const choices =
       preview && !preview.cancel
@@ -165,6 +171,8 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       );
       button.toggleAttribute("data-available", choices.includes(code));
     }
+    // Preserve: Release to cancel cancels primary selection, so it should
+    // replace the whole text.
     setRangeLabel(
       heading,
       preview && !preview.cancel ? selected : [],
@@ -225,6 +233,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       const range = preview.range;
       const commit = !preview.cancel;
       if (commit) {
+        // Preserve: Drag and let go needs to close the selector!
         renderSelection();
         dialog.close();
         onDrop(range);
@@ -240,7 +249,8 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     returnFocus?.focus({ preventScroll: true });
   });
 
-  // Divide each row at the midpoints between dots so adjoining targets never overlap.
+  // Divide each row at the midpoints between dots so adjoining targets never
+  // overlap.
   for (const [code, row, side] of layout) {
     const x = columns[side];
     const rowColumns = layout
@@ -277,7 +287,8 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     label.textContent = stationNames[code];
     button.append(dot, label);
 
-    // Pointer gestures are handled on the diagram; keyboard activation stays on each button.
+    // Pointer gestures are handled on the diagram; keyboard activation stays on
+    // each button.
     button.addEventListener("click", (event) => {
       if (event.detail || event.pointerType) return;
       dialog.close();

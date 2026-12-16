@@ -21,6 +21,8 @@ export function bindRefreshPress(button, { onRefresh, onReload, isReloading }) {
     press = {
       id: event.pointerId,
       inside: true,
+      // Preserve: If we miss the deadline because our finger is out, that’s our
+      // only chance until the next press.
       timer: setTimeout(() => {
         if (press?.inside && !isReloading()) onReload();
       }, constants.longPressMs),
@@ -36,6 +38,9 @@ export function bindRefreshPress(button, { onRefresh, onReload, isReloading }) {
     );
   });
 
+  // Preserve: Whether the press happens should be based on whether the finger
+  // is inside the button when leaving. Also the button state should reflect
+  // that.
   function finish(event) {
     if (event.pointerId !== press?.id) return;
     clearTimeout(press.timer);
@@ -49,7 +54,8 @@ export function bindRefreshPress(button, { onRefresh, onReload, isReloading }) {
     button.addEventListener(type, finish);
 
   button.addEventListener("contextmenu", (event) => event.preventDefault());
-  // Pointer activation is handled above; keyboard and assistive clicks remain native.
+  // Pointer activation is handled above; keyboard and assistive clicks remain
+  // native.
   button.addEventListener("click", (event) => {
     if (!event.detail && !event.pointerType && !isReloading()) onRefresh();
   });

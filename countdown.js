@@ -20,7 +20,8 @@ export function countdown(train, now) {
     return { departed: false, minutes: null, nextChange: freshnessChange };
   const minutes = Math.max(0, Math.round((arrival - now) / 60_000));
   const departed = !train.scheduled && arrival < now;
-  // Rounding and the departure cutoff both change strictly after their boundary.
+  // Rounding and the departure cutoff both change strictly after their
+  // boundary.
   const boundary = minutes ? arrival - (minutes - 0.5) * 60_000 : arrival;
   const expiry = departedExpiry(train);
   const nextChange =

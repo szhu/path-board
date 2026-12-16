@@ -78,7 +78,8 @@ export const lineDefinitions = [
   },
 ];
 
-// Physical edge headings. The optional fourth value overrides the reverse heading.
+// Physical edge headings. The optional fourth value overrides the reverse
+// heading.
 export const edgeHeadings = [
   ["NWK", "HAR", "right"],
   ["HAR", "JSQ", "right"],

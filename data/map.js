@@ -29,6 +29,10 @@ export const layout = [
 ];
 
 // Lane order and map colors, independent of the departure board's line colors.
+
+// Preserve: At Exchange Place, the red and green were crossing over
+// unnecessarily. Swapping the order at WTC–Exchange keeps the green line on the
+// inside during the turn northwards.
 export const mapColors = [
   ["GRE", "#4d8d27"],
   ["BLU", "#2c74b8"],
@@ -44,7 +48,12 @@ export const labelPlacement = {
 
 export const columnSides = { grove: "west", terminal: "coast" };
 
-// Draw the major route bends, not a separate decorative S-curve at every station.
+// Preserve: Have curved turns instead of angles where possible. Make the curves
+// as large as possible without messing up alignment of things that should be in
+// a row.
+
+// Draw the major route bends, not a separate decorative S-curve at every
+// station.
 function cubicPoints(start, c, d, end) {
   return Array.from({ length: 33 }, (_, i) => {
     const t = i / 32,
@@ -81,8 +90,8 @@ export function mapEdgePoints(key, points) {
     dx = bx - ax,
     dy = by - ay;
 
-  // Hoboken is a stub terminal: turn west, then green continues straight
-  // south and blue doubles back into the uptown crossing.
+  // Hoboken is a stub terminal: turn west, then green continues straight south
+  // and blue doubles back into the uptown crossing.
   if (key === "HOB/NEW") {
     const r = Math.min(-dx, dy);
     const arc = arcPoints(Math.PI / 2, (t) => [
@@ -92,8 +101,8 @@ export function mapEdgePoints(key, points) {
     return joinPoints(arc, [end]);
   }
 
-  // Blue and orange use the same eastward corridor and Manhattan turn.
-  // Their lanes are separated by the normal offsets below.
+  // Blue and orange use the same eastward corridor and Manhattan turn. Their
+  // lanes are separated by the normal offsets below.
   if (key === "HOB/CHR" || key === "NEW/CHR") {
     const [hx, hy] = points.get("HOB"),
       [nx, ny] = points.get("NEW");

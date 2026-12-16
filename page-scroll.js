@@ -8,6 +8,11 @@ export function bindPageScroll(main, viewport = window) {
     return root.scrollHeight <= root.clientHeight;
   }
 
+  // Preserve: When there is no content to scroll on the main page, disable
+  // rubber band scrolling.
+  // - If no scrollable content but not at the top, scroll to the top.
+  // - If no scrollable content and at the top, lock.
+  // This can be activated on resize, scrollend, and on content change.
   function sync() {
     const atTop = viewport.scrollY === 0;
     const contentFits = fits();

@@ -86,7 +86,8 @@ export function alertMessageParts(message) {
   let offset = 0;
   for (const match of message.matchAll(/\bhttps?:\/\/[^\s<>"']+/gi)) {
     let text = match[0].replace(/[.,!?;:]+$/, "");
-    // Keep balanced URL parentheses, but leave enclosing sentence punctuation outside.
+    // Keep balanced URL parentheses, but leave enclosing sentence punctuation
+    // outside.
     while (
       text.endsWith(")") &&
       text.split(")").length > text.split("(").length

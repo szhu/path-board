@@ -14,6 +14,8 @@ export function compareDepartures(a, b) {
 
 let nextRowKey = 0;
 
+// Preserve: Use a simple deterministic algorithm to animate trains that are
+// likely the same one over time.
 export function matchTrainRows(previous, incoming) {
   const used = new Set();
   const matches = new Map();

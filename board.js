@@ -1,50 +1,50 @@
-import { bindPageScroll } from "./page-scroll.js";
-import { feeds } from "./data/feeds.js";
-import { timeZone } from "./data/path.js";
-import { bindRefreshPress } from "./refresh-press.js";
-import { constants } from "./constants.js";
 import {
-  departureRefreshDelay,
-  beginFeedRequest,
-  waitForInitialData,
-} from "./feeds.js";
-import { fetchViaProxy } from "./proxy.js";
-import {
-  directionNames,
-  lineCodeForColor,
-  directionFilterName,
-  departureDirection,
-  lines,
-  stationNames,
-  setRangeLabel,
-  validStationPath,
-  servicesInDirection,
-  matchesDirectedServices,
-  directionFilterDiffers,
-} from "./stations.js";
-import {
-  unzipTimetable,
-  prepareTimetable,
-  upcomingScheduled,
-  supplementDepartures,
-  corroboratedLines,
-} from "./schedule.js";
-import {
-  groupAlerts,
-  alertTitle,
-  alertMessageText,
   alertMessageParts,
+  alertMessageText,
   alertTargets,
+  alertTitle,
+  groupAlerts,
   lineAlertLevel,
 } from "./alerts.js";
+import { constants } from "./constants.js";
+import { countdown, predictionExpiry } from "./countdown.js";
+import { feeds } from "./data/feeds.js";
+import { timeZone } from "./data/path.js";
+import {
+  beginFeedRequest,
+  departureRefreshDelay,
+  waitForInitialData,
+} from "./feeds.js";
+import { bindPageScroll } from "./page-scroll.js";
+import { fetchViaProxy } from "./proxy.js";
+import { bindRefreshPress } from "./refresh-press.js";
+import {
+  corroboratedLines,
+  prepareTimetable,
+  supplementDepartures,
+  unzipTimetable,
+  upcomingScheduled,
+} from "./schedule.js";
 import { setupStationMap } from "./station-map.js";
+import {
+  departureDirection,
+  directionFilterDiffers,
+  directionFilterName,
+  directionNames,
+  lineCodeForColor,
+  lines,
+  matchesDirectedServices,
+  servicesInDirection,
+  setRangeLabel,
+  stationNames,
+  validStationPath,
+} from "./stations.js";
 import {
   compareDepartures,
   matchTrainRows,
-  rowOrderChanged,
   predictionDisclaimer,
+  rowOrderChanged,
 } from "./train-rows.js";
-import { countdown, predictionExpiry } from "./countdown.js";
 
 document.documentElement.style.setProperty(
   "--board-animation-duration",
@@ -119,6 +119,7 @@ function filtersByDirection() {
   return filterMode === "direction" && filterServices.length > 0;
 }
 
+// Preserve: Tap a terminal stop to filter for it across all shown boards.
 function matchesFilter(
   train,
   terminal = destinationFilter,
@@ -154,6 +155,8 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
       : "";
   filterStation =
     destinationFilter && Object.hasOwn(stationNames, anchor) ? anchor : "";
+  // Preserve: The filter is basically for line + direction. One is no longer
+  // always a subset of the other.
   filterServices = servicesInDirection(filterStation, filterHeading);
   const byDirection = filtersByDirection();
   filterBar.hidden = !destinationFilter;
@@ -185,6 +188,9 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
     else url.searchParams.delete("filter");
     window.history.replaceState(null, "", url);
     try {
+      // Preserve: What I want to persist when the filter is cleared is whether
+      // we filter by direction or by terminal stop, not which direction or
+      // which terminal stop.
       storage.setItem("path-filter-mode", filterMode);
       if (destinationFilter)
         storage.setItem("path-destination-filter", destinationFilter);
@@ -199,6 +205,9 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
   }
 }
 
+// Preserve: Instead of flashing the entire set of charts when toggling the
+// filter, just animate the lines. Animate the boards moving down to accommodate
+// the filter UI.
 function applyDestinationFilter(code, direction, anchor, mode = filterMode) {
   const previousTerminal = destinationFilter;
   const previousServices = filtersByDirection() ? filterServices : null;
@@ -317,6 +326,8 @@ function setSelection(codes, save = false) {
   const sameStations =
     selection.length === codes.length &&
     selection.every((code) => codes.includes(code));
+  // Preserve: The terminal stop filter should clear when selecting a new set of
+  // stations!
   const clearFilter = save && !sameStations;
   if (clearFilter) setDestinationFilter("");
   selection = codes;
@@ -499,6 +510,7 @@ function trainRow({
   } else {
     eta.textContent = "Due";
   }
+  // Preserve: Show an icon next to the scheduled ones.
   if (train.scheduled) {
     const icon = document
       .querySelector("#scheduled-icon")
@@ -537,6 +549,9 @@ function animateTrainRows(board, rows, before, oldHeight, previousFilterKeys) {
     .slice(firstTrailing)
     .find((row) => previousFilterKeys.has(row.dataset.rowKey))
     ?.getBoundingClientRect();
+  // Preserve: The later ones should slide in from the bottom, clipped by the
+  // board.
+
   // Keep the entering tail together below the old clipping edge.
   const trailingOffset = trailing
     ? Math.max(
@@ -590,8 +605,8 @@ function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
   const live = (station?.departures ?? []).filter(
     (train) => !destinationFilter || matchesFilter(train),
   );
-  // Include recently elapsed timetable entries for matching, not display.
-  // A live prediction just before now can still match one of these trips.
+  // Include recently elapsed timetable entries for matching, not display. A
+  // live prediction just before now can still match one of these trips.
   const scheduled = upcomingScheduled(
     timetable,
     code,
@@ -612,6 +627,8 @@ function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
     nextChangeAt = Math.min(nextChangeAt, nextChange);
     return {
       alert: alertLevel ? { level: alertLevel, line } : undefined,
+      // Preserve: Keep rows getting aged out but show that they are getting
+      // aged out by saying Left or Departed.
       departed,
       direction: departureDirection(
         code,
@@ -676,6 +693,9 @@ function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
     board.empty.hidden = !notice;
     board.empty.textContent = notice;
     if (animate) {
+      // Preserve: Only render outside of the window the ones that pass the
+      // current filter criteria. Otherwise when clearing a filter some rows
+      // slide from the bottom when they should just appear.
       const previousFilterKeys = matchesPreviousFilter
         ? new Set(
             trains
@@ -732,6 +752,8 @@ function render(matchesPreviousFilter) {
       render,
       Math.max(0, nextChange - (Date.now() + timeOffset)),
     );
+  // Preserve: Omit the time when we couldn’t refresh so that the layout
+  // definitely accommodates it.
   clock.hidden = failed || !data;
   const label = failed ? "Couldn’t refresh" : data ? "Live" : "Connecting";
   if (status.textContent !== label) status.textContent = label;
@@ -769,6 +791,9 @@ function parseTrain(message) {
   };
 }
 
+// Preserve: Always show all matching entries, and if anything is unusable show
+// a - or ? and sort it last. If it's unusable to the point of not even knowing
+// what station it goes under, then omit it. No freshness cutoff at ingestion.
 function parseDepartures(feed, checkedAt) {
   if (!Array.isArray(feed?.results)) throw new Error("Invalid PATH response");
   const stations = Object.create(null);
@@ -840,6 +865,8 @@ async function loadDepartures(kind = "auto") {
     const next = parseDepartures(feed, Date.now() + offset);
     timeOffset = offset;
     data = next;
+    // Preserve: Display the time departures were last retrieved, rather than
+    // the current time.
     clock.textContent = clockFormat.format(data.checkedAt) + " ET";
     clock.dateTime = new Date(data.checkedAt).toISOString();
     success = true;
@@ -878,6 +905,9 @@ function setAlertsOpen(open) {
 
 alertsToggle.addEventListener("click", () => setAlertsOpen(alertsPanel.inert));
 
+// Preserve: For lines mentioned in service alerts, show a small uncolored
+// caution badge next to the circle. When you click it, open service alerts,
+// smooth scrolling to show all of them.
 async function revealAlerts() {
   setAlertsOpen(true);
   await new Promise(requestAnimationFrame);
@@ -976,6 +1006,8 @@ async function loadAlerts(kind = "auto") {
       signal,
     });
     if (!response.ok) throw new Error("Alerts unavailable");
+    // Preserve: As for filtering, I just want to display what they display on
+    // the website.
     const rows = await response.json();
     signal.throwIfAborted();
     const events = groupAlerts(rows);
@@ -1024,6 +1056,12 @@ function bindRefresh() {
   });
 }
 
+// Preserve: If I press and hold the refresh icon, reload the whole page. Fade
+// the page out while doing so, otherwise there is no feedback in PWA mode that
+// a refresh is happening.
+//
+// Preserve: Don’t change the status label to say Reloading page. These things
+// cause layout shift that we need to re-audit.
 async function reloadPage() {
   reloading = true;
   refresh.setAttribute("aria-busy", "true");
@@ -1043,7 +1081,8 @@ async function reloadPage() {
   window.location.reload();
 }
 
-// Change the sampling box size on the next foreground frame without moving the board.
+// Change the sampling box size on the next foreground frame without moving the
+// board.
 const statusBarSurface = document.querySelector(".status-bar-color");
 const iosStandalone =
   navigator.standalone === true ||
@@ -1053,11 +1092,15 @@ document.documentElement.toggleAttribute("data-ios-standalone", iosStandalone);
 
 document.addEventListener("themechange", resampleStatusBar);
 
+// Preserve: Open and close the modal without waiting for animations or the
+// status bar.
 function openStationMap() {
   boardTransition?.skipTransition();
   stationMap.open();
 }
 let statusBarFrame;
+// Preserve: The status bar fade is mostly an iOS quirk, but do something on
+// window refocus that attempts to clear it.
 function resampleStatusBar() {
   if (document.hidden || !iosStandalone) return;
   cancelAnimationFrame(statusBarFrame);
@@ -1079,8 +1122,12 @@ document.addEventListener("visibilitychange", () => {
     loadSchedule();
   }
 });
+// Preserve: For the app when loading, start faded out and only fade in after
+// initializing and loading all non-network things like what the previously
+// selected station is.
 restoreSelection();
 bindPageScroll(document.querySelector("main"));
+// Preserve: Wait up to 0.5s for the data to load before fading in the app.
 const initialRequests = [loadAlerts(), loadDepartures(), loadSchedule()];
 setInterval(loadAlerts, constants.alertsRefreshMs);
 setInterval(loadSchedule, constants.scheduleCheckMs);

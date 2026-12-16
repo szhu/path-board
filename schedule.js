@@ -1,6 +1,6 @@
-import { gtfsStations, timeZone } from "./data/path.js";
 import { constants } from "./constants.js";
 import { departedExpiry, predictionExpiry } from "./countdown.js";
+import { gtfsStations, timeZone } from "./data/path.js";
 import { lines, stationNames } from "./stations.js";
 import { compareDepartures } from "./train-rows.js";
 
@@ -106,6 +106,8 @@ export function parseCSV(text) {
     : [];
 }
 
+// Preserve: Build a mapping for both stations and routes to both IDs and exact
+// names, and match if either matches.
 const stationByStopId = new Map(
   Object.entries(gtfsStations).flatMap(([code, { ids }]) =>
     ids.map((id) => [id, code]),
@@ -251,7 +253,8 @@ function serviceDates(now) {
       .find((p) => p.type === "timeZoneName")?.value;
     const [, sign, offsetHours, offsetMinutes] =
       /GMT([+-])(\d\d):(\d\d)/.exec(offset ?? "") ?? [];
-    // GTFS time is measured from local noon minus twelve hours, including DST transitions.
+    // GTFS time is measured from local noon minus twelve hours, including DST
+    // transitions.
     const minutes = sign
       ? (sign === "-" ? -1 : 1) * (+offsetHours * 60 + +offsetMinutes)
       : 0;
@@ -296,8 +299,8 @@ export function upcomingScheduled(timetable, station, now, from = now) {
 }
 
 function matchScheduledDepartures(live, scheduled) {
-  // A prediction belongs to its nearest compatible scheduled trip, within the cap.
-  // The midpoint between two trips separates their matching windows.
+  // A prediction belongs to its nearest compatible scheduled trip, within the
+  // cap. The midpoint between two trips separates their matching windows.
   const matched = new Set();
   const matches = new Map();
   for (const train of live) {
@@ -331,6 +334,8 @@ function corroborationExpiry(train) {
   return Math.min(departedExpiry(train), predictionExpiry(train));
 }
 
+// Preserve: The simplest way is per line: did any upcoming or recent train on
+// this line get matched to the timetable?
 export function corroboratedLines(stations, timetable, now) {
   const healthyUntil = new Map();
   if (!timetable) return healthyUntil;
@@ -364,7 +369,11 @@ export function corroboratedLines(stations, timetable, now) {
   return healthyUntil;
 }
 
-// Expired live predictions stay eligible for timetable matching but are not displayed.
+// Expired live predictions stay eligible for timetable matching but are not
+// displayed.
+
+// Preserve: Bring in scheduled departures when they differ meaningfully from
+// the live ones. Fill up until 4 per station.
 export function supplementDepartures(
   live,
   scheduled,

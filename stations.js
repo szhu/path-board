@@ -1,7 +1,7 @@
 import {
-  stationGroups,
-  lineDefinitions,
   edgeHeadings,
+  lineDefinitions,
+  stationGroups,
   terminalSetNames,
 } from "./data/path.js";
 
@@ -61,6 +61,8 @@ export function adjacentStations(code) {
   return [...(adjacency.get(code) ?? [])];
 }
 
+// Preserve: Allow dragging to select as many stations as possible as long as
+// they are in a line and adjacent.
 export function validStationPath(path) {
   return (
     Array.isArray(path) &&
@@ -103,6 +105,8 @@ export function extendStationRange(current, target) {
   return next ? [...current, ...next.slice(1)] : null;
 }
 
+// Preserve: Separate stations with an en dash like a range, and only show the
+// ends of the range.
 export function setRangeLabel(
   container,
   codes,
@@ -177,7 +181,7 @@ export function matchesDirectedServices(services, target, line) {
   const service = directedServices.find(
     (service) => service.line === line && service.target === target,
   );
-  // A service we cannot identify cannot be ruled out by its direction.
+  // Preserve: If there are unrecognized lines they should still show up.
   return !service || services.includes(service);
 }
 
