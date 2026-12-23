@@ -700,7 +700,7 @@ body:has(#station-map[open]) {
   overflow: clip;
   margin-inline: 6px;
 }
-.map-diagram canvas {
+.map-diagram > svg {
   position: absolute;
   inset: 0;
   width: 100%;

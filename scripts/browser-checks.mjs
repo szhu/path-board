@@ -288,3 +288,35 @@ test("filter changes animate the board and reveal rows without sliding unrelated
     ),
   );
 });
+
+test("SVG route endpoints track the station layout when the viewport changes", async (t) => {
+  const { page } = await openBoard(t);
+  await page.locator("#primary").click();
+  for (const viewport of [
+    { height: 844, width: 390 },
+    { height: 390, width: 844 },
+    { height: 640, width: 320 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(() => {
+      const diagram = globalThis.document.querySelector("#map-diagram");
+      const dot = diagram
+        .querySelector('[data-station="NWK"] .map-node')
+        .getBoundingClientRect();
+      const svg = diagram.querySelector("svg");
+      const area = svg.getBoundingClientRect();
+      const x = dot.left + dot.width / 2 - area.left;
+      const y = dot.top + dot.height / 2 - area.top;
+      return (
+        Math.abs(svg.viewBox.baseVal.width - area.width) < 0.01 &&
+        Math.abs(svg.viewBox.baseVal.height - area.height) < 0.01 &&
+        [...svg.querySelectorAll("polyline")].some((lane) =>
+          [
+            lane.points.getItem(0),
+            lane.points.getItem(lane.points.length - 1),
+          ].some((point) => Math.hypot(x - point.x, y - point.y) < 0.2),
+        )
+      );
+    });
+  }
+});

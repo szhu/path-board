@@ -1,11 +1,7 @@
 import { constants } from "./constants.js";
-import {
-  edgeLaneEnds,
-  labelPlacement,
-  mapColors,
-  mapEdgePoints,
-} from "./data/map.js";
+import { labelPlacement } from "./data/map.js";
 import { mapTargets } from "./map-targets.js";
+import { mapTracks } from "./map-tracks.js";
 import {
   bindStationGesture,
   stationHitAt,
@@ -13,45 +9,16 @@ import {
 } from "./station-gesture.js";
 import {
   adjacentStations,
-  lines,
-  routeEdges,
   setRangeLabel,
   stationGroups,
   stationNames,
 } from "./stations.js";
 
-function routeSegments() {
-  const segments = new Map();
-  for (const [id, color] of mapColors) {
-    const route = lines.find((line) => line.scheduleId === id).stops;
-    for (const edge of routeEdges(route)) {
-      const key = edge.join("/");
-      if (!segments.has(key)) segments.set(key, []);
-      segments.get(key).push(color);
-    }
-  }
-  return segments;
-}
-
-function lanePoints(points, startOffset, endOffset) {
-  return points.map(([x, y], i) => {
-    const [ax, ay] = points[Math.max(i - 1, 0)],
-      [bx, by] = points[Math.min(i + 1, points.length - 1)];
-    const length = Math.hypot(bx - ax, by - ay);
-    const offset =
-      startOffset + ((endOffset - startOffset) * i) / (points.length - 1);
-    return [
-      x + ((ay - by) * offset) / length,
-      y + ((bx - ax) * offset) / length,
-    ];
-  });
-}
-
 export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   const dialog = document.querySelector("#station-map");
   const main = document.querySelector("main");
   const diagram = document.querySelector("#map-diagram");
-  const canvas = diagram.querySelector("canvas");
+  const tracks = diagram.querySelector("svg");
   const regions = dialog.querySelector(".map-regions");
   for (const [region] of stationGroups) {
     const label = document.createElement("span");
@@ -60,7 +27,6 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   }
   const status = document.querySelector("#map-status");
   const buttons = new Map();
-  const segments = routeSegments();
   const heading = dialog.querySelector("h2");
   const idleTitle = "Choose a station";
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -233,40 +199,23 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
   function draw() {
     if (!dialog.open) return;
     const area = diagram.getBoundingClientRect();
-    const scale = window.devicePixelRatio;
-    canvas.width = Math.round(area.width * scale);
-    canvas.height = Math.round(area.height * scale);
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    context.scale(scale, scale);
-    context.lineWidth = 4;
-    context.lineCap = "round";
-    const points = new Map(
-      [...buttons].map(([code, { dot }]) => {
-        const rect = dot.getBoundingClientRect();
-        return [
-          code,
-          [
-            rect.left + rect.width / 2 - area.left,
-            rect.top + rect.height / 2 - area.top,
-          ],
-        ];
+    if (!area.width || !area.height) return;
+    tracks.setAttribute("viewBox", "0 0 " + area.width + " " + area.height);
+    tracks.replaceChildren(
+      ...mapTracks(area.width, area.height).map((track) => {
+        const { color, points } = track;
+        const lane = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "polyline",
+        );
+        lane.setAttribute(
+          "points",
+          points.map((point) => point.join(",")).join(" "),
+        );
+        lane.setAttribute("stroke", color);
+        return lane;
       }),
     );
-
-    for (const [key, colors] of segments) {
-      const edge = mapEdgePoints(key, points);
-      colors.forEach((color, index) => {
-        const offset = (index - (colors.length - 1) / 2) * 5;
-        const [from, to] = edgeLaneEnds[key] ?? [offset, offset];
-        const lane = lanePoints(edge, from, to);
-        context.beginPath();
-        context.strokeStyle = color;
-        context.moveTo(...lane[0]);
-        for (const point of lane.slice(1)) context.lineTo(...point);
-        context.stroke();
-      });
-    }
   }
 
   new ResizeObserver(draw).observe(diagram);
