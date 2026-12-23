@@ -1,32 +1,39 @@
+import { z } from "zod";
 import type {
   Departure,
   DepartureFeed,
   DepartureStations,
 } from "./departure-types.ts";
-
-interface RawDeparture {
-  headSign?: unknown;
-  lastUpdated?: unknown;
-  lineColor?: unknown;
-  secondsToArrival?: unknown;
-  target?: unknown;
-}
-interface RawDirection {
-  messages?: (RawDeparture | null)[];
-}
-interface RawStation {
-  consideredStation?: unknown;
-  destinations?: (RawDirection | null)[];
-}
-interface RawFeed {
-  results?: (RawStation | null)[];
-}
 import { lineCodeForColor, stationNames } from "./stations.ts";
 import { compareDepartures } from "./train-rows.ts";
 
-function parseTrain(message: RawDeparture | null | undefined): Departure {
+const optionalString = z.string().optional().catch(undefined);
+const rawDeparture = z
+  .object({
+    headSign: optionalString,
+    lastUpdated: optionalString,
+    lineColor: optionalString,
+    secondsToArrival: z
+      .union([z.string(), z.number()])
+      .optional()
+      .catch(undefined),
+    target: optionalString,
+  })
+  .catch({});
+const rawDirection = z
+  .object({ messages: z.array(rawDeparture).catch([]) })
+  .catch({ messages: [] });
+const rawStation = z
+  .object({
+    consideredStation: optionalString,
+    destinations: z.array(rawDirection).catch([]),
+  })
+  .catch({ destinations: [] });
+const rawFeed = z.object({ results: z.array(rawStation) });
+
+function parseTrain(message: z.infer<typeof rawDeparture>): Departure {
   const { headSign, secondsToArrival, lastUpdated, lineColor, target } =
-    message ?? {};
+    message;
   const updated =
     typeof lastUpdated === "string" ? Date.parse(lastUpdated) : NaN;
   const seconds =
@@ -59,20 +66,19 @@ function parseTrain(message: RawDeparture | null | undefined): Departure {
 // a - or ? and sort it last. If it's unusable to the point of not even knowing
 // what station it goes under, then omit it. No freshness cutoff at ingestion.
 export function parseDepartures(
-  feed: RawFeed | null | undefined,
+  feed: unknown,
   checkedAt: number,
 ): DepartureFeed {
-  if (!Array.isArray(feed?.results)) throw new Error("Invalid PATH response");
+  const parsed = rawFeed.safeParse(feed);
+  if (!parsed.success)
+    throw new Error("Invalid PATH response", { cause: parsed.error });
   const stations: DepartureStations = Object.create(null);
-  for (const station of feed.results) {
-    if (!station) continue;
+  for (const station of parsed.data.results) {
     const code = station.consideredStation;
     if (typeof code !== "string" || !Object.hasOwn(stationNames, code))
       continue;
     const { departures } = (stations[code] ??= { departures: [] });
-    if (!Array.isArray(station.destinations)) continue;
     for (const direction of station.destinations) {
-      if (!Array.isArray(direction?.messages)) continue;
       for (const message of direction.messages)
         departures.push(parseTrain(message));
     }

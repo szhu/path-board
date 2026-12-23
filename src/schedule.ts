@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type {
   Departure,
   DepartureStations,
@@ -5,6 +6,56 @@ import type {
 } from "./departure-types.ts";
 import { finite, required } from "./invariants.ts";
 
+const optionalString = z.string().optional().catch(undefined);
+const stopSchema = z.object({
+  parent_station: optionalString,
+  stop_id: optionalString,
+  stop_name: optionalString,
+});
+const tripSchema = z.object({
+  route_id: optionalString,
+  service_id: optionalString,
+  trip_id: optionalString,
+});
+const stopTimeSchema = z.object({
+  departure_time: optionalString,
+  pickup_type: optionalString,
+  stop_id: optionalString,
+  stop_sequence: optionalString,
+  trip_id: optionalString,
+});
+const calendarSchema = z.object({
+  end_date: optionalString,
+  friday: optionalString,
+  monday: optionalString,
+  saturday: optionalString,
+  service_id: optionalString,
+  start_date: optionalString,
+  sunday: optionalString,
+  thursday: optionalString,
+  tuesday: optionalString,
+  wednesday: optionalString,
+});
+const exceptionSchema = z.object({
+  date: optionalString,
+  exception_type: optionalString,
+  service_id: optionalString,
+});
+const routeSchema = z.object({
+  route_id: optionalString,
+  route_short_name: optionalString,
+});
+const timetableSchema = z.object({
+  calendar: z.array(calendarSchema).optional(),
+  calendar_dates: z.array(exceptionSchema).optional(),
+  routes: z.array(routeSchema).optional(),
+  stop_times: z.array(stopTimeSchema),
+  stops: z.array(stopSchema),
+  trips: z.array(tripSchema),
+});
+type Calendar = z.infer<typeof calendarSchema>;
+type RawTrip = z.infer<typeof tripSchema>;
+type StopTime = z.infer<typeof stopTimeSchema>;
 type CsvRow = Record<string, string | undefined>;
 type Tables = Record<string, CsvRow[] | undefined>;
 interface TimetableRow {
@@ -19,7 +70,7 @@ interface TimetableRow {
 }
 
 export interface Timetable {
-  calendars: Map<string | undefined, CsvRow>;
+  calendars: Map<string | undefined, Calendar>;
   departures: Map<string, TimetableRow[]>;
   exceptions: Map<string, string | undefined>;
 }
@@ -27,7 +78,7 @@ export interface Timetable {
 interface ServiceDate {
   key: string;
   start: number;
-  weekday: string;
+  weekday: (typeof weekdays)[number];
 }
 import { constants } from "./constants.ts";
 import { departedExpiry, predictionExpiry } from "./countdown.ts";
@@ -169,35 +220,36 @@ function serviceTime(string: string | undefined) {
   return (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
 }
 
-export function prepareTimetable(tables: Tables): Timetable {
+export function prepareTimetable(input: unknown): Timetable {
+  const parsed = timetableSchema.safeParse(input);
+  if (!parsed.success)
+    throw new Error("Incomplete PATH timetable", { cause: parsed.error });
+  const tables = parsed.data;
   if (
-    !tables["stops"] ||
-    tables["stops"].length === 0 ||
-    !tables["trips"] ||
-    tables["trips"].length === 0 ||
-    !tables["stop_times"] ||
-    tables["stop_times"].length === 0 ||
-    ((tables["calendar"]?.length ?? 0) === 0 &&
-      (tables["calendar_dates"]?.length ?? 0) === 0)
+    !tables.stops.length ||
+    !tables.trips.length ||
+    !tables.stop_times.length ||
+    ((tables.calendar?.length ?? 0) === 0 &&
+      (tables.calendar_dates?.length ?? 0) === 0)
   )
     throw Error("Incomplete PATH timetable");
 
-  const stops = new Map(tables["stops"].map((stop) => [stop["stop_id"], stop]));
+  const stops = new Map(tables.stops.map((stop) => [stop.stop_id, stop]));
   const codeForStop = (id: string | undefined) => {
     const stop = stops.get(id);
-    const parentId = stop?.["parent_station"];
+    const parentId = stop?.parent_station;
     return unambiguousMatch(
       id === undefined ? undefined : stationByStopId.get(id),
-      stationByStopName.get(stop?.["stop_name"] ?? ""),
+      stationByStopName.get(stop?.stop_name ?? ""),
       stationByStopId.get(parentId ?? ""),
-      stationByStopName.get(stops.get(parentId)?.["stop_name"] ?? ""),
+      stationByStopName.get(stops.get(parentId)?.stop_name ?? ""),
     );
   };
 
   const routeNames = new Map(
-    (tables["routes"] ?? []).map((route) => [
-      route["route_id"],
-      route["route_short_name"],
+    (tables.routes ?? []).map((route) => [
+      route.route_id,
+      route.route_short_name,
     ]),
   );
   const lineForRoute = (id: string | undefined) =>
@@ -208,35 +260,30 @@ export function prepareTimetable(tables: Tables): Timetable {
 
   const trips = new Map<
     string | undefined,
-    { record: CsvRow; times: CsvRow[] }
-  >(
-    tables["trips"].map((trip) => [
-      trip["trip_id"],
-      { record: trip, times: [] },
-    ]),
-  );
-  for (const time of tables["stop_times"])
-    trips.get(time["trip_id"])?.times.push(time);
+    { record: RawTrip; times: StopTime[] }
+  >(tables.trips.map((trip) => [trip.trip_id, { record: trip, times: [] }]));
+  for (const time of tables.stop_times)
+    trips.get(time.trip_id)?.times.push(time);
 
   const departures = new Map<string, TimetableRow[]>(
     Object.keys(stationNames).map((code) => [code, []]),
   );
   for (const trip of trips.values()) {
-    const line = lineForRoute(trip.record["route_id"]);
+    const line = lineForRoute(trip.record.route_id);
     if (!line) continue;
     trip.times.sort(
-      (a, b) => Number(a["stop_sequence"]) - Number(b["stop_sequence"]),
+      (a, b) => Number(a.stop_sequence) - Number(b.stop_sequence),
     );
-    const target = codeForStop(trip.times.at(-1)?.["stop_id"]);
+    const target = codeForStop(trip.times.at(-1)?.stop_id);
     if (!target) continue;
     for (const time of trip.times.slice(0, -1)) {
-      const code = codeForStop(time["stop_id"]),
-        offset = serviceTime(time["departure_time"]);
+      const code = codeForStop(time.stop_id),
+        offset = serviceTime(time.departure_time);
       if (
         !code ||
         code === target ||
         !Number.isFinite(offset) ||
-        time["pickup_type"] === "1"
+        time.pickup_type === "1"
       )
         continue;
       const name =
@@ -247,10 +294,10 @@ export function prepareTimetable(tables: Tables): Timetable {
         line: line.code,
         name,
         offset,
-        sequence: time["stop_sequence"],
-        service: trip.record["service_id"],
+        sequence: time.stop_sequence,
+        service: trip.record.service_id,
         target,
-        trip: trip.record["trip_id"],
+        trip: trip.record.trip_id,
       });
     }
   }
@@ -259,12 +306,12 @@ export function prepareTimetable(tables: Tables): Timetable {
     throw Error("Unrecognized PATH timetable");
 
   const calendars = new Map(
-    (tables["calendar"] ?? []).map((row) => [row["service_id"], row]),
+    (tables.calendar ?? []).map((row) => [row.service_id, row]),
   );
   const exceptions = new Map(
-    (tables["calendar_dates"] ?? []).map((row) => [
-      row["service_id"] + "/" + row["date"],
-      row["exception_type"],
+    (tables.calendar_dates ?? []).map((row) => [
+      row.service_id + "/" + row.date,
+      row.exception_type,
     ]),
   );
   return { calendars, departures, exceptions };
@@ -289,7 +336,7 @@ const weekdays = [
   "thursday",
   "friday",
   "saturday",
-];
+] as const;
 
 function serviceDates(now: number) {
   const parts = Object.fromEntries(
@@ -333,10 +380,10 @@ function active(
   const cal = timetable.calendars.get(service);
   return (
     !!cal &&
-    cal["start_date"] !== undefined &&
-    cal["start_date"] <= date.key &&
-    cal["end_date"] !== undefined &&
-    date.key <= cal["end_date"] &&
+    cal.start_date !== undefined &&
+    cal.start_date <= date.key &&
+    cal.end_date !== undefined &&
+    date.key <= cal.end_date &&
     cal[date.weekday] === "1"
   );
 }

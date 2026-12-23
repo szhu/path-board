@@ -448,3 +448,63 @@ test("stored and deflated timetable tables are read from a ZIP archive", async (
   assert.equal(departures[0].target, "HOB");
   assert.equal(departures[0].arrivesAt, Date.parse("2026-12-12T05:06:00Z"));
 });
+
+test("missing stop sequence preserves the existing source-order fallback", () => {
+  const timetable = prepareTimetable({
+    calendar: [
+      {
+        end_date: "20261231",
+        friday: "1",
+        service_id: "s",
+        start_date: "20261201",
+      },
+    ],
+    stop_times: [
+      { departure_time: "23:57:00", stop_id: "781726", trip_id: "trip" },
+      {
+        departure_time: "24:00:00",
+        stop_id: "781747",
+        stop_sequence: "2",
+        trip_id: "trip",
+      },
+    ],
+    stops: [{ stop_id: "781726" }, { stop_id: "781747" }],
+    trips: [{ route_id: "RED", service_id: "s", trip_id: "trip" }],
+  });
+  assert.equal(
+    upcomingScheduled(timetable, "GRV", time)[0].tripId,
+    "20261211:trip:undefined",
+  );
+});
+
+test("missing stop sequences retain source ordering; incomplete calendar bounds do not activate service", () => {
+  const tables = {
+    calendar: [
+      {
+        end_date: "20261231",
+        friday: "1",
+        service_id: "friday",
+        start_date: "20261201",
+      },
+    ],
+    stop_times: [
+      { departure_time: "24:06:00", stop_id: "place_CHR", trip_id: "a" },
+      { departure_time: "24:14:00", stop_id: "781743", trip_id: "a" },
+    ],
+    stops: [
+      { stop_id: "place_CHR", stop_name: "Christopher St" },
+      { stop_id: "781743", stop_name: "Hoboken Terminal" },
+    ],
+    trips: [{ route_id: "BLU", service_id: "friday", trip_id: "a" }],
+  };
+  tables.stop_times[0].stop_sequence = null;
+  tables.stop_times[0].unused = { futureField: true };
+  const result = upcomingScheduled(prepareTimetable(tables), "CHR", time);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].target, "HOB");
+  delete tables.calendar[0].start_date;
+  assert.deepEqual(
+    upcomingScheduled(prepareTimetable(tables), "CHR", time),
+    [],
+  );
+});

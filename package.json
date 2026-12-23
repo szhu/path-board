@@ -24,6 +24,9 @@
       "npm run lint:prettier -- --check"
     ]
   },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
   "devDependencies": {
     "@stylistic/eslint-plugin": "^6.1.0",
     "@types/node": "^24.19.5",

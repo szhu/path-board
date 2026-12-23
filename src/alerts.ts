@@ -1,14 +1,24 @@
+import { z } from "zod";
 import { required } from "./invariants.ts";
 
-interface RawAlert {
-  ebid?: unknown;
-  messageid?: unknown;
-  sentdate2?: unknown;
-  SentMessage?: unknown;
-  state?: unknown;
-  Subject?: unknown;
-  TemplateName?: unknown;
-}
+const optionalString = z.string().optional().catch(undefined);
+const optionalId = z
+  .union([z.string(), z.number()])
+  .optional()
+  .catch(undefined);
+const alertFeed = z.array(
+  z
+    .object({
+      ebid: optionalId,
+      messageid: optionalId,
+      sentdate2: optionalString,
+      SentMessage: optionalString,
+      state: z.unknown().optional(),
+      Subject: optionalString,
+      TemplateName: optionalString,
+    })
+    .catch({}),
+);
 
 export type AlertLevel = "warn" | "info";
 
@@ -44,18 +54,19 @@ function identifier(value: unknown) {
 
 // PATH provides the event ID and lifecycle state directly; no text-based
 // inference is used to decide whether an event has been resolved.
-export function groupAlerts(rows: (RawAlert | null)[]): AlertEvent[] {
-  if (!Array.isArray(rows)) throw Error("Invalid alerts feed");
+export function groupAlerts(rows: unknown): AlertEvent[] {
+  const parsed = alertFeed.safeParse(rows);
+  if (!parsed.success)
+    throw new Error("Invalid alerts feed", { cause: parsed.error });
   const groups = new Map<string, AlertUpdate[]>();
-  for (const [index, row] of rows.entries()) {
-    const message = text(row?.SentMessage);
-    const subject = text(row?.Subject);
-    const template = text(row?.TemplateName);
-    const state = row?.state ?? null;
-    const eventId = identifier(row?.ebid);
-    const updateId = identifier(row?.messageid);
-    const [, dateText] =
-      text(row?.sentdate2).match(/^\/Date\((\d+)\)\/$/) ?? [];
+  for (const [index, row] of parsed.data.entries()) {
+    const message = text(row.SentMessage);
+    const subject = text(row.Subject);
+    const template = text(row.TemplateName);
+    const state = row.state ?? null;
+    const eventId = identifier(row.ebid);
+    const updateId = identifier(row.messageid);
+    const [, dateText] = text(row.sentdate2).match(/^\/Date\((\d+)\)\/$/) ?? [];
     const date = Number(dateText);
     const timestamp = Number.isFinite(new Date(date).getTime()) ? date : 0;
     if (
@@ -84,7 +95,7 @@ export function groupAlerts(rows: (RawAlert | null)[]): AlertEvent[] {
     required(groups.get(id)).push(update);
   }
 
-  if (rows.length && !groups.size) throw Error("No usable alerts");
+  if (parsed.data.length && !groups.size) throw Error("No usable alerts");
 
   return [...groups]
     .map(([id, updates]) => {
