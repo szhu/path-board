@@ -78,6 +78,7 @@ function targetAt(event: ReactPointerEvent<HTMLDivElement>): StationTarget {
 // Preserve: Keep drag previews, pointer capture and keyboard interaction local
 // to the map; the committed station selection belongs to application state.
 export function MapView(props: {
+  destination?: boolean;
   onClose: () => void;
   onSelect: (codes: string[], animate: boolean) => void;
   open: boolean;
@@ -220,7 +221,11 @@ export function MapView(props: {
   // Preserve: Release to cancel cancels primary selection, so it should replace
   // the whole text.
   const titleCodes = preview && !preview.cancel ? selected : [];
-  const idle = preview?.cancel ? "Release to cancel" : "Choose a station";
+  const idle = preview?.cancel
+    ? "Release to cancel"
+    : props.destination
+      ? "Choose destination"
+      : "Choose a station";
   const neighbors = adjacentStations(props.selection[0]);
   return (
     <dialog

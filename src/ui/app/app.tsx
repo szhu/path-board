@@ -2,41 +2,40 @@ import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Departure } from "../../transit/departures.ts";
 import type { Filter } from "../boards/filter.ts";
+import type { RouteSide } from "../map/station-picker.tsx";
 import type { AppInput, AppState } from "./app-state.ts";
 import { required } from "../../extends/typescript.ts";
 import { createQueryClient } from "../../queries/client.ts";
 import { validStationPath } from "../../transit/stations.ts";
 import { AlertsPanel, useAlertsPanel } from "../alerts/panel.tsx";
 import {
-  animateFilterChange,
   createBoardTransition,
   useBoardMotion,
 } from "../boards/board-motion.ts";
+import { showDirectionHeaders } from "../boards/board-state.ts";
 import { DepartureBoard } from "../boards/board.tsx";
 import {
-  FilterControls,
-  restoreFilterFocus,
-} from "../boards/filter-controls.tsx";
-import {
-  filtersByDirection,
+  directionFilter,
+  directionLabel,
+  filterForSelection,
   matchesFilter,
-  normalizeFilter,
+  stationFilter,
 } from "../boards/filter.ts";
 import { MapView } from "../map/map.tsx";
 import { StationPicker, useStationPicker } from "../map/station-picker.tsx";
 import { bindAppDom, fadeAndReload, revealApp } from "./app-dom.ts";
 import { reduceAppState } from "./app-state.ts";
-import { persistFilter, persistSelection } from "./preferences.ts";
+import { persistRoute } from "./preferences.ts";
 import { RefreshButton } from "./refresh-button.tsx";
 import { useTheme } from "./theme.ts";
 
 export function App(props: { initial: AppState; initiallyVisible: boolean }) {
   const [state, dispatch] = useReducer(reduceAppState, props.initial);
+  const [swapped, setSwapped] = useState(false);
   const { themeOverridden, toggleTheme } = useTheme();
 
   const mainRef = useRef<HTMLElement>(null);
   const statusBarRef = useRef<HTMLDivElement>(null);
-  const filterSlotRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(props.initiallyVisible);
   const queries = useRef<ReturnType<typeof createQueryClient> | null>(null);
   const reloading = useRef(false);
@@ -46,7 +45,7 @@ export function App(props: { initial: AppState; initiallyVisible: boolean }) {
   function commit(
     patch: Partial<AppInput>,
     sync = false,
-    previousFilter?: (train: Departure) => boolean,
+    previousFilter?: (train: Departure, station: string) => boolean,
   ) {
     if (reloading.current) return;
     beforeBoardUpdate(
@@ -67,12 +66,10 @@ export function App(props: { initial: AppState; initiallyVisible: boolean }) {
     const same =
       selection.length === codes.length &&
       selection.every((code) => codes.includes(code));
-    // Preserve: The terminal stop filter should clear when selecting a new set
-    // of stations!
     const filter = same
       ? state.input.filter
-      : normalizeFilter("", "", "", state.input.filter.mode);
-    persistSelection(codes, !same);
+      : filterForSelection(state.input.filter, codes);
+    persistRoute(codes, filter);
     commit({ filter, selection: codes }, true);
   }
 
@@ -118,49 +115,70 @@ export function App(props: { initial: AppState; initiallyVisible: boolean }) {
   }, [state.nextChangeAt, state.input.now, visible]);
 
   // Preserve: Instead of flashing the entire set of charts when toggling the
-  // filter, just animate the lines. Animate the boards moving down to
-  // accommodate the filter UI.
-  function applyFilter(
-    code: string | null,
-    heading: string | undefined,
-    anchor: string,
-    mode?: Filter["mode"],
-  ) {
+  // filter, just animate the lines. Animate the boards changing height to
+  // accommodate the filtered results.
+  function applyFilter(filter: Filter) {
     const previous = state.input.filter;
-    const filter = normalizeFilter(
-      code,
-      heading,
-      anchor,
-      mode ?? previous.mode,
+    persistRoute(state.input.selection, filter);
+    commit({ filter }, true, (train, station) =>
+      matchesFilter(previous, train, station),
     );
-    animateFilterChange(
-      required(filterSlotRef.current),
-      () => {
-        persistFilter(filter);
-        commit(
-          { filter },
-          true,
-          (train) => !previous.terminal || matchesFilter(previous, train),
-        );
-      },
-      () =>
-        queries.current !== null &&
-        !reloading.current &&
-        transition.canAnimate(),
-    );
-    return filter;
   }
 
-  function changeDestination(
-    code: string | null,
-    heading: string | undefined,
+  // Preserve: Tap a train’s destination to select it as To across all shown
+  // boards.
+  function changeDestination(code: string | null, fromKeyboard: boolean) {
+    applyFilter(stationFilter(code ? [code] : []));
+    if (fromKeyboard) destinationRef.current?.focus({ preventScroll: true });
+  }
+
+  function changeDirection(
+    heading: string,
     anchor: string,
     fromKeyboard: boolean,
   ) {
-    const previous = state.input.filter.terminal;
-    const filter = applyFilter(code, heading, anchor);
-    if (fromKeyboard)
-      restoreFilterFocus(required(mainRef.current), filter.terminal, previous);
+    const current = state.input.filter;
+    applyFilter(
+      current.kind === "direction" &&
+        current.heading === heading &&
+        current.anchor === anchor
+        ? { kind: "any" }
+        : directionFilter(anchor, heading),
+    );
+    if (fromKeyboard) destinationRef.current?.focus({ preventScroll: true });
+  }
+
+  function clearSide(side: RouteSide) {
+    if (side === "to") applyFilter(stationFilter([]));
+    else {
+      // Preserve: Clearing From opens the station chooser to choose a new one.
+      openMap("from");
+      const filter = filterForSelection(state.input.filter, []);
+      persistRoute([], filter);
+      commit({ filter, selection: [] }, true);
+    }
+  }
+
+  function swap() {
+    const previous = state.input.selection;
+    const next = destination;
+    const nextFilter = stationFilter(previous);
+    const animate =
+      queries.current !== null &&
+      transition.canAnimate() &&
+      Reflect.has(document, "startViewTransition");
+    transition.run(
+      () => {
+        persistRoute(next, nextFilter);
+        flushSync(() => {
+          setSwapped((value) => !value);
+          commit({ filter: nextFilter, selection: next });
+        });
+      },
+      animate,
+      true,
+    );
+    return animate;
   }
 
   function setAlertsOpen(open: boolean) {
@@ -184,34 +202,29 @@ export function App(props: { initial: AppState; initiallyVisible: boolean }) {
     );
   }
 
-  function clearFilter(fromKeyboard: boolean) {
-    changeDestination("", "", "", fromKeyboard);
-  }
-
-  function switchFilter() {
-    const filter = state.input.filter;
-    applyFilter(
-      filter.terminal,
-      filter.heading,
-      filter.anchor,
-      filtersByDirection(filter) ? "terminal" : "direction",
-    );
-  }
-
   function toggleAlerts() {
     setAlertsOpen(!state.input.openAlerts);
   }
 
   function selectStations(codes: string[], animate: boolean) {
+    if (map.side === "to") {
+      applyFilter(stationFilter(codes));
+      return;
+    }
     if (queries.current) transition.run(() => select(codes), animate);
     else select(codes);
   }
 
-  const { input, filter } = state;
-  const { map, triggerRef, openMap, closeMap } = useStationPicker(
-    transition.skip,
-  );
+  const { input } = state;
+  const { filter } = input;
+  const { map, triggerRef, destinationRef, openMap, closeMap } =
+    useStationPicker(transition.skip);
   const { panelRef, toggleRef, reveal } = useAlertsPanel();
+  const showDirections = showDirectionHeaders(
+    state.boards,
+    filter.kind !== "any",
+  );
+  const destination = filter.kind === "stations" ? filter.stops : [];
 
   // Preserve: For lines mentioned in service alerts, show a small uncolored
   // caution badge next to the circle. When you click it, open service alerts,
@@ -241,28 +254,35 @@ export function App(props: { initial: AppState; initiallyVisible: boolean }) {
         </header>
         <StationPicker
           selection={input.selection}
+          destination={destination}
+          directionLabel={directionLabel(filter, input.selection)}
           triggerRef={triggerRef}
+          destinationRef={destinationRef}
           onOpen={openMap}
-        />
-        <FilterControls
-          active={Boolean(input.filter.terminal)}
-          filter={filter}
-          slotRef={filterSlotRef}
-          onSwitch={switchFilter}
-          onClear={clearFilter}
+          onClear={clearSide}
+          onSwap={swap}
+          swapped={swapped}
         />
         <div className="station-boards">
           {state.boards.map((board) => (
             <DepartureBoard
               key={board.code}
               board={board}
+              showDirections={showDirections}
               actions={{
                 changeDestination,
+                changeDirection,
                 revealAlerts,
               }}
               alertLevel={state.targets.stations.get(board.code)}
-              filterActive={Boolean(input.filter.terminal)}
-              matchesFilter={filter.matches}
+              directionFilter={
+                filter.kind === "direction" && filter.anchor === board.code
+                  ? filter.heading
+                  : ""
+              }
+              destinationFilter={
+                destination.length === 1 ? destination[0] : undefined
+              }
             />
           ))}
         </div>
@@ -296,7 +316,8 @@ export function App(props: { initial: AppState; initiallyVisible: boolean }) {
         open={map.open}
         onClose={closeMap}
         onSelect={selectStations}
-        selection={input.selection}
+        destination={map.side === "to"}
+        selection={map.side === "to" ? destination : input.selection}
       />
     </>
   );

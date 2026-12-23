@@ -61,7 +61,6 @@
     rgb(0 27 47 / 16%),
     rgb(0 0 0 / 25%) var(--theme-progress)
   );
-  --direction-ink: var(--ink-light);
   --map-shade-strength: 46%;
   --map-shade: color-mix(
     in srgb,
@@ -219,8 +218,7 @@ h1 {
 .wordmark-path {
   letter-spacing: -0.035em;
 }
-.refresh,
-.map-trigger {
+.refresh {
   block-size: var(--control-height);
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -262,34 +260,141 @@ h1 {
   opacity: 0.58;
   cursor: progress;
 }
-.picker {
+.route-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  position: relative;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--control-bg);
+  overflow: hidden;
+}
+.route-field {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 7px;
+  border: 0;
+  min-height: 36px;
+  padding-inline: 10px 30px;
+  text-align: start;
+  font-size: 0.9rem;
+  font-weight: 500;
 }
-.picker-label {
-  font-size: 0.85rem;
-  font-weight: 650;
-  padding-inline-start: 1px;
+.route-field + .route-field {
+  border-top: 1px solid var(--line);
 }
+.route-field-label {
+  width: 38px;
+  flex: none;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.route-field .station-range {
+  flex: 1;
+}
+.route-field .station-range[data-empty] {
+  color: var(--muted);
+  font-weight: 400;
+}
+.route-swap {
+  position: absolute;
+  inset-inline-end: 36.5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 27px;
+  height: 64px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border: 0;
+  color: var(--blue);
+  padding: 0;
+  background-color: transparent;
+}
+.route-swap > span {
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  /* Keep the divider covered throughout the pressed-state transition. */
+  --swap-press-color: color-mix(
+    in srgb,
+    transparent,
+    var(--active) var(--press-progress)
+  );
+  background: linear-gradient(var(--swap-press-color), var(--swap-press-color))
+    var(--control-bg);
+  transition: --press-progress var(--interaction-feedback-duration) ease-out;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.route-swap:active > span {
+  --press-progress: 100%;
+}
+.route-swap svg {
+  width: 14px;
+  height: 14px;
+}
+.route-picker:has(.route-swap[hidden]) .route-field {
+  padding-inline-end: 10px;
+}
+/* Only capture station text while swapping. Otherwise changing available
+   field width scales the captured text when the swap control appears. */
+:root[data-route-swap] .route-value {
+  view-transition-class: route-value;
+}
+:root[data-route-swap] [data-route-value="from"] {
+  view-transition-name: route-from;
+}
+:root[data-route-swap] [data-route-value="to"] {
+  view-transition-name: route-to;
+}
+::view-transition-group(.route-value) {
+  animation-duration: var(--interaction-feedback-duration);
+  animation-timing-function: ease-out;
+}
+::view-transition-old(.route-value) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(.route-value) {
+  animation: none;
+}
+.route-clear {
+  display: grid;
+  place-items: center;
+  border: 0;
+  color: var(--blue);
+  padding: 0;
+  grid-column: 2;
+}
+.route-clear-from {
+  grid-row: 1;
+}
+.route-clear-to {
+  grid-row: 2;
+  border-top: 1px solid var(--line);
+}
+.route-clear svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0.65;
+}
+/* Treat selecting a station as pressing the entire row, even though clearing
+   it has a separate touch target. */
+.route-picker:has(#primary:active) .route-clear-from,
+.route-picker:has(#destination-picker:active) .route-clear-to {
+  --press-progress: 100%;
+}
+
 .station-board + .station-board {
   margin-top: 8px;
 }
 .station-board {
   view-transition-class: station-board;
-}
-.map-trigger::after {
-  content: "";
-  position: absolute;
-  inline-size: 7px;
-  block-size: 7px;
-  inset-inline-end: 14px;
-  inset-block-start: calc(50% - 5px);
-  border: solid var(--blue);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-  pointer-events: none;
 }
 .unit {
   border: 2px solid var(--navy);
@@ -326,7 +431,7 @@ h2 {
 }
 .departures {
   margin: 0;
-  padding: 0 10px;
+  padding: 0;
   list-style: none;
 }
 .train {
@@ -383,23 +488,65 @@ h2 {
   font-size: 0.72rem;
   font-weight: 750;
 }
-.route-direction-icon {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  color: var(--direction-ink);
-  opacity: 0.37;
-  transform: rotate(var(--direction-angle, 0deg));
+/* The group remains mounted so its heading can collapse without jumping. */
+.direction-heading-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
 }
-.route[data-direction="left"] {
-  --direction-angle: 180deg;
+.direction-heading-clip {
+  min-height: 0;
+  overflow: hidden;
 }
-.route[data-direction="up"] {
-  --direction-angle: -90deg;
+.departures[data-hide-directions] .direction-heading-slot {
+  grid-template-rows: 0fr;
+  opacity: 0;
 }
-.route[data-direction="down"] {
-  --direction-angle: 90deg;
+@media (prefers-reduced-motion: no-preference) {
+  .direction-heading-slot {
+    transition:
+      grid-template-rows var(--board-animation-duration) ease-in-out,
+      opacity var(--interaction-feedback-duration) ease-out;
+  }
 }
+.direction-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--blue);
+  font-size: 0.78rem;
+  font-weight: 650;
+  --button-bg: var(--map-heading);
+  background: var(--map-heading);
+  min-height: 25px;
+  padding: 3px 10px;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  text-align: start;
+}
+.direction-heading[aria-pressed="true"] {
+  --button-bg: color-mix(in srgb, var(--map-heading), var(--blue) 12%);
+}
+.direction-heading svg {
+  width: 15px;
+  height: 15px;
+}
+.direction-heading[data-direction="up"] svg {
+  transform: rotate(-90deg);
+}
+.direction-heading[data-direction="down"] svg {
+  transform: rotate(90deg);
+}
+.direction-heading[data-direction="left"] svg {
+  transform: rotate(180deg);
+}
+.direction-trains {
+  padding: 0 10px;
+  margin: 0;
+  list-style: none;
+}
+
 .destination {
   font-size: clamp(0.88rem, 4.25vw, 1.18rem);
   line-height: 1.12;
@@ -412,46 +559,6 @@ button.destination {
   border: 0;
   border-radius: 3px;
   text-align: start;
-}
-.filter-slot {
-  display: flow-root;
-}
-#destination-filter {
-  view-transition-name: destination-filter;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 7px;
-  padding-inline: 10px 3px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--control-bg);
-  color: var(--blue);
-  font-size: 0.85rem;
-  font-weight: 650;
-}
-.destination-filter-choice {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-#switch-destination-mode {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  min-height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-}
-#clear-destination {
-  flex: none;
-  min-height: 34px;
-  padding-inline: 8px;
-  border: 0;
-  border-radius: 3px;
 }
 #alerts-panel {
   view-transition-name: board-alerts;
@@ -487,13 +594,6 @@ button.destination {
   to {
     opacity: 0;
   }
-}
-::view-transition-old(destination-filter) {
-  animation: board-out calc(var(--board-animation-duration) / 3) ease-out both;
-}
-::view-transition-new(destination-filter) {
-  animation: board-in calc(var(--board-animation-duration) / 3) ease-in
-    calc(var(--board-animation-duration) * 2 / 3) both;
 }
 ::view-transition-old(root) {
   animation: none;
@@ -596,15 +696,6 @@ button.destination {
   }
 }
 
-.map-trigger {
-  flex: 1;
-  min-width: 0;
-  text-align: start;
-  padding-inline: 10px 28px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  position: relative;
-}
 #station-map {
   position: fixed;
   inset: 0;

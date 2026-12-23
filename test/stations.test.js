@@ -3,11 +3,11 @@ import test from "node:test";
 import {
   adjacentStations,
   departureDirection,
-  directionFilterDiffers,
   directionFilterName,
   lineCodeForColor,
   lines,
   matchesDirectedServices,
+  servesDestination,
   servicesAtStation,
   servicesInDirection,
   stationNames,
@@ -171,29 +171,6 @@ test("Newport direction filters match directed services across stations", () => 
   assert(matchesDirectedServices(north, "HOB"));
 });
 
-test("filter toggle compares the actual possible matches over selected stations", () => {
-  const hobokenEast = servicesInDirection("HOB", "right");
-  assert(!directionFilterDiffers(hobokenEast, "33S", ["HOB"]));
-  assert(directionFilterDiffers(hobokenEast, "33S", ["NEW", "HOB"]));
-  assert(
-    directionFilterDiffers(servicesInDirection("NEW", "right"), "33S", ["NEW"]),
-  );
-  assert(
-    directionFilterDiffers(servicesInDirection("NEW", "up"), "HOB", [
-      "NEW",
-      "HOB",
-    ]),
-  );
-  assert(
-    !directionFilterDiffers(servicesInDirection("EXP", "right"), "WTC", [
-      "EXP",
-      "NEW",
-      "HOB",
-    ]),
-  );
-  assert(!directionFilterDiffers([], "WTC", ["EXP"]));
-});
-
 test("direction selections extend to other stations on the same services", () => {
   const north = servicesInDirection("NEW", "up");
   const knownMatch = (station) =>
@@ -229,4 +206,14 @@ test("every physical edge has headings in both directions", () => {
     }
   assert.equal(departureDirection("GRV", "NEW", ["GRV", "NEW"]), "right");
   assert.equal(departureDirection("NEW", "GRV", ["GRV", "NEW"]), "down");
+});
+
+test("destination filtering includes intermediate stops only in the train’s direction", () => {
+  const green = lines.find((line) => line.scheduleId === "GRE");
+  const yellow = lines.find((line) => line.scheduleId === "YEL");
+  assert(servesDestination("HOB", "EXP", "WTC", green.code));
+  assert(!servesDestination("EXP", "HOB", "WTC", green.code));
+  assert(!servesDestination("HOB", "HOB", "WTC", green.code));
+  assert(servesDestination("NEW", "23S", "33S", yellow.code));
+  assert(!servesDestination("NEW", "WTC", "33S", yellow.code));
 });

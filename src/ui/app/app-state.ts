@@ -4,7 +4,7 @@ import type { Filter } from "../boards/filter.ts";
 import { alertTargets } from "../../transit/alerts.ts";
 import { corroboratedLines } from "../../transit/timetable.ts";
 import { createBoardState } from "../boards/board-state.ts";
-import { filterDetails } from "../boards/filter.ts";
+import { matchesFilter } from "../boards/filter.ts";
 import { predictionDisclaimer } from "../boards/train-rows.ts";
 
 export interface AppInput extends QueryState {
@@ -20,7 +20,7 @@ export function emptyInput(now: number): AppInput {
     alertsFailed: false,
     data: undefined,
     failed: false,
-    filter: { anchor: "", heading: "", mode: "terminal", terminal: "" },
+    filter: { kind: "any" },
     now,
     openAlerts: false,
     refreshing: false,
@@ -39,7 +39,6 @@ export function createAppState(input: AppInput, previous: BoardState[] = []) {
     input.timetable,
     input.now,
   );
-  const filter = filterDetails(input.filter, input.selection);
   const boards = input.selection.map((code) => {
     const old = previous.find((board) => board.code === code);
     return createBoardState({
@@ -47,9 +46,9 @@ export function createAppState(input: AppInput, previous: BoardState[] = []) {
       code,
       data: input.data,
       failed: input.failed,
-      filterActive: Boolean(input.filter.terminal),
+      filterActive: input.filter.kind !== "any",
       healthyLines,
-      matchesFilter: filter.matches,
+      matchesFilter: (train) => matchesFilter(input.filter, train, code),
       now: input.now,
       previous: old?.departures ?? [],
       previousSignature: old?.mergedSignature,
@@ -58,7 +57,6 @@ export function createAppState(input: AppInput, previous: BoardState[] = []) {
   });
   return {
     boards,
-    filter,
     input,
     nextChangeAt: Math.min(
       ...healthyLines.values(),

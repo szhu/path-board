@@ -1,14 +1,13 @@
 import type { AlertLevel } from "../../transit/alerts.ts";
-import type { Departure } from "../../transit/departures.ts";
 import type { BoardState, TrainRow } from "./board-state.ts";
-import { stationNames } from "../../transit/stations.ts";
+import { directionNames, stationNames } from "../../transit/stations.ts";
 import { ScheduledIcon } from "../icons.tsx";
 import { AlertIcon, RouteMarkers } from "../route-markers.tsx";
 
 export interface BoardActions {
-  changeDestination: (
-    code: string | null,
-    direction: string | undefined,
+  changeDestination: (code: string | null, fromKeyboard: boolean) => void;
+  changeDirection: (
+    heading: string,
     anchor: string,
     fromKeyboard: boolean,
   ) => void;
@@ -64,7 +63,7 @@ function Train(props: {
   pressed: boolean;
   row: TrainRow;
 }) {
-  const { train, direction, station } = props.row;
+  const { train } = props.row;
   const filterable =
     train.target !== null && Object.hasOwn(stationNames, train.target);
   return (
@@ -75,7 +74,6 @@ function Train(props: {
     >
       <RouteMarkers
         color={train.color}
-        direction={direction}
         alert={props.row.alert}
         onAlert={props.actions.revealAlerts}
       />
@@ -89,8 +87,6 @@ function Train(props: {
           onClick={(event) =>
             props.actions.changeDestination(
               props.pressed ? "" : train.target,
-              direction,
-              station,
               !event.detail,
             )
           }
@@ -114,10 +110,11 @@ export function DepartureBoard(props: {
   actions: BoardActions;
   alertLevel: AlertLevel | undefined;
   board: BoardState;
-  filterActive: boolean;
-  matchesFilter: (train: Departure) => boolean;
+  destinationFilter: string | undefined;
+  directionFilter: string;
+  showDirections: boolean;
 }) {
-  const { code, notice, trains: rows } = props.board;
+  const { code, groups, notice, trains: rows } = props.board;
   const level = props.alertLevel;
   const name = stationNames[code];
   return (
@@ -145,15 +142,62 @@ export function DepartureBoard(props: {
           className="departures"
           aria-label={name + " departures"}
           hidden={!rows.length}
+          data-hide-directions={props.showDirections ? undefined : ""}
         >
-          {rows.map((row) => (
-            <Train
-              key={row.rowKey}
-              row={row}
-              actions={props.actions}
-              pressed={props.filterActive && props.matchesFilter(row.train)}
-            />
-          ))}
+          {groups.map((group) => {
+            const heading = group.heading;
+            return (
+              <li className="direction-group" key={heading ?? "unknown"}>
+                <div
+                  className="direction-heading-slot"
+                  inert={!props.showDirections}
+                >
+                  <div className="direction-heading-clip">
+                    {heading ? (
+                      <button
+                        type="button"
+                        className="direction-heading"
+                        data-direction={heading}
+                        aria-pressed={props.directionFilter === heading}
+                        onClick={(event) =>
+                          props.actions.changeDirection(
+                            heading,
+                            code,
+                            !event.detail,
+                          )
+                        }
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M4 12h15m-6-6 6 6-6 6" />
+                        </svg>
+                        {directionNames[heading]}
+                      </button>
+                    ) : (
+                      <div className="direction-heading">Other departures</div>
+                    )}
+                  </div>
+                </div>
+                <ul className="direction-trains">
+                  {group.rows.map((row) => (
+                    <Train
+                      key={row.rowKey}
+                      row={row}
+                      actions={props.actions}
+                      pressed={props.destinationFilter === row.train.target}
+                    />
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
         </ul>
         <p className="empty" hidden={!notice}>
           {notice}

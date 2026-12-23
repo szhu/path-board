@@ -1,79 +1,79 @@
 import type { Departure } from "../../transit/departures.ts";
 import type { Heading } from "../../transit/path.ts";
 import {
-  directionFilterDiffers,
+  canTravelDirectly,
   directionFilterName,
   directionNames,
   matchesDirectedServices,
+  servesDestination,
   servicesInDirection,
-  stationNames,
 } from "../../transit/stations.ts";
 
-export interface Filter {
-  anchor: string;
-  heading: Heading | "";
-  mode: "terminal" | "direction";
-  terminal: string;
+export type Filter =
+  | { kind: "any" }
+  | { kind: "stations"; stops: string[] }
+  | { anchor: string; heading: Heading; kind: "direction" };
+
+export function stationFilter(stops: string[]): Filter {
+  return stops.length ? { kind: "stations", stops } : { kind: "any" };
 }
 
-export function normalizeFilter(
-  terminal: string | null | undefined,
-  heading: string | null | undefined,
-  anchor: string | null | undefined,
-  mode: Filter["mode"],
+export function directionFilter(anchor: string, heading: string): Filter {
+  return Object.hasOwn(directionNames, heading) &&
+    servicesInDirection(anchor, heading).length
+    ? { anchor, heading: heading as Heading, kind: "direction" }
+    : { kind: "any" };
+}
+
+// Preserve: Changing From should clear To if there is no possible direct route
+// between any of the selected stations, independently of the current feed.
+export function filterForSelection(
+  filter: Filter,
+  selection: string[],
 ): Filter {
-  const target =
-    terminal && Object.hasOwn(stationNames, terminal) ? terminal : "";
-  const station =
-    target && anchor && Object.hasOwn(stationNames, anchor) ? anchor : "";
-  const direction = heading;
-  return {
-    anchor: station,
-    heading:
-      target && direction && Object.hasOwn(directionNames, direction)
-        ? (direction as Heading)
-        : "",
-    mode,
-    terminal: target,
-  };
+  if (filter.kind === "direction") return { kind: "any" };
+  if (filter.kind === "stations" && selection.length)
+    return selection.some((from) =>
+      filter.stops.some((to) => canTravelDirectly(from, to)),
+    )
+      ? filter
+      : { kind: "any" };
+  return filter;
 }
 
-export function filterServices(filter: Filter) {
-  return servicesInDirection(filter.anchor, filter.heading);
+// Preserve: Selecting a direction filters for the services traveling in that
+// direction from the station whose direction header was selected.
+export function matchesFilter(
+  filter: Filter,
+  train: Departure,
+  station: string,
+) {
+  switch (filter.kind) {
+    case "any":
+      return true;
+    case "stations":
+      return filter.stops.some((stop) =>
+        servesDestination(station, stop, train.target, train.line),
+      );
+    case "direction":
+      return matchesDirectedServices(
+        servicesInDirection(filter.anchor, filter.heading),
+        train.target,
+        train.line,
+      );
+  }
 }
 
-export function filtersByDirection(filter: Filter) {
-  return filter.mode === "direction" && filterServices(filter).length > 0;
-}
-
-// Preserve: Tap a terminal stop to filter for it across all shown boards.
-export function matchesFilter(filter: Filter, train: Departure) {
-  return filtersByDirection(filter)
-    ? matchesDirectedServices(filterServices(filter), train.target, train.line)
-    : train.target === filter.terminal;
-}
-
-export function filterDetails(filter: Filter, selection: string[]) {
-  // Preserve: The filter is basically for line + direction. One is no longer
-  // always a subset of the other.
-  const services = filterServices(filter);
-  const byDirection = filter.mode === "direction" && services.length > 0;
-  return {
-    byDirection,
-    label: filter.terminal
-      ? byDirection && filter.heading
-        ? directionFilterName(
-            filter.heading,
-            new Set(services.map((service) => service.target)),
-            selection.length > 1 ? filter.anchor : "",
-          )
-        : stationNames[filter.terminal] + " only"
-      : "",
-    matches(train: Departure) {
-      return byDirection
-        ? matchesDirectedServices(services, train.target, train.line)
-        : train.target === filter.terminal;
-    },
-    switchable: directionFilterDiffers(services, filter.terminal, selection),
-  };
+export function directionLabel(filter: Filter, selection: string[]) {
+  return filter.kind === "direction"
+    ? directionFilterName(
+        filter.heading,
+        new Set(
+          servicesInDirection(filter.anchor, filter.heading).map(
+            (service) => service.target,
+          ),
+        ),
+        selection.length > 1 ? filter.anchor : "",
+      )
+    : "";
 }

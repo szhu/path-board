@@ -35,6 +35,21 @@ interface BoardInput {
   timetable: Timetable | undefined;
 }
 
+type RowDirection = ReturnType<typeof departureDirection>;
+
+export function groupTrainRows<Row extends { direction: RowDirection }>(
+  rows: Row[],
+) {
+  // Keep group order consistent when live predictions change.
+  const headings = ["right", "down", "up", "left", undefined] as const;
+  return headings
+    .map((heading) => ({
+      heading,
+      rows: rows.filter((row) => row.direction === heading),
+    }))
+    .filter((group) => group.rows.length);
+}
+
 export type TrainRow = ReturnType<typeof createBoardState>["trains"][number];
 
 export function createBoardState({
@@ -99,7 +114,15 @@ export function createBoardState({
     notice = "Live predictions unavailable.";
   else if (!trains.length)
     notice = filterActive ? "No matching trains." : "No upcoming trains.";
-  return { code, departures, mergedSignature, nextChangeAt, notice, trains };
+  return {
+    code,
+    departures,
+    groups: groupTrainRows(trains),
+    mergedSignature,
+    nextChangeAt,
+    notice,
+    trains,
+  };
 }
 
 // Expired live predictions stay eligible for timetable matching but are not
@@ -127,3 +150,12 @@ export function supplementDepartures(
 }
 
 export type BoardState = ReturnType<typeof createBoardState>;
+
+// Preserve: Hide the direction headers when To is selected and every displayed
+// board has at most one direction. Animate this change.
+export function showDirectionHeaders(
+  boards: BoardState[],
+  filterActive: boolean,
+) {
+  return !filterActive || boards.some((board) => board.groups.length > 1);
+}

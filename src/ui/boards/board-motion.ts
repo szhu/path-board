@@ -73,7 +73,19 @@ function animateTrainRows(
       );
   }
 
-  const height = board.unit.getBoundingClientRect().height;
+  // Heading slots collapse in layout, so target their final size even while
+  // their CSS transitions are still running.
+  let height = board.unit.getBoundingClientRect().height;
+  const hiddenDirections = board.list.hasAttribute("data-hide-directions");
+  for (const slot of board.list.querySelectorAll<HTMLElement>(
+    ".direction-heading-slot",
+  )) {
+    if (!slot.getClientRects().length) continue;
+    const targetHeight = hiddenDirections
+      ? 0
+      : required(slot.firstElementChild).scrollHeight;
+    height += targetHeight - slot.getBoundingClientRect().height;
+  }
   if (Math.abs(oldHeight - height) >= minAnimationMovementPx) {
     board.unit.animate(
       [{ height: oldHeight + "px" }, { height: height + "px" }],
@@ -128,6 +140,7 @@ function captureBoards(
           focus && dom.list.contains(focus)
             ? focus.dataset["rowKey"]
             : undefined,
+        hideDirections: dom.list.hasAttribute("data-hide-directions"),
         oldHeight: dom.unit.getBoundingClientRect().height,
         previous: departures,
       },
@@ -139,7 +152,7 @@ function finishBoards(
   main: HTMLElement,
   snapshots: ReturnType<typeof captureBoards>,
   boards: BoardState[],
-  matchesPreviousFilter?: (train: Departure) => boolean,
+  matchesPreviousFilter?: (train: Departure, station: string) => boolean,
 ) {
   for (const snapshot of snapshots) {
     const current = renderedBoard(main, snapshot.code);
@@ -153,7 +166,9 @@ function finishBoards(
         ?.focus({ preventScroll: true });
     if (
       snapshot.eligible &&
-      rowOrderChanged(snapshot.previous, projection.departures)
+      (rowOrderChanged(snapshot.previous, projection.departures) ||
+        snapshot.hideDirections !==
+          current.list.hasAttribute("data-hide-directions"))
     ) {
       for (const animation of current.unit.getAnimations()) animation.cancel();
       // Preserve: Only render outside of the window the ones that pass the
@@ -162,7 +177,7 @@ function finishBoards(
       const previousFilterKeys = matchesPreviousFilter
         ? new Set(
             projection.trains
-              .filter((row) => matchesPreviousFilter(row.train))
+              .filter((row) => matchesPreviousFilter(row.train, row.station))
               .map((row) => row.rowKey),
           )
         : null;
@@ -183,7 +198,7 @@ export function useBoardMotion(
 ) {
   const pending = useRef<
     | {
-        previousFilter?: (train: Departure) => boolean;
+        previousFilter?: (train: Departure, station: string) => boolean;
         snapshots: ReturnType<typeof captureBoards>;
       }
     | undefined
@@ -203,7 +218,7 @@ export function useBoardMotion(
 
   return function beforeBoardUpdate(
     animateAllowed: boolean,
-    previousFilter?: (train: Departure) => boolean,
+    previousFilter?: (train: Departure, station: string) => boolean,
   ) {
     if (!pending.current)
       pending.current = {
@@ -220,16 +235,20 @@ export function useBoardMotion(
 
 export function createBoardTransition() {
   let boardTransition: ViewTransition | undefined;
-  function run(update: () => void, animate: boolean) {
+  function run(update: () => void, animate: boolean, swap = false) {
     if (
       Reflect.has(document, "startViewTransition") &&
       !matchMedia("(prefers-reduced-motion: reduce)").matches &&
       animate
     ) {
+      document.documentElement.toggleAttribute("data-route-swap", swap);
       const transition = document.startViewTransition(update);
       boardTransition = transition;
       function clear() {
-        if (boardTransition === transition) boardTransition = undefined;
+        if (boardTransition === transition) {
+          boardTransition = undefined;
+          document.documentElement.removeAttribute("data-route-swap");
+        }
       }
       void transition.finished.then(clear, clear);
     } else update();
@@ -244,23 +263,4 @@ export function createBoardTransition() {
       boardTransition?.skipTransition();
     },
   };
-}
-
-export function animateFilterChange(
-  slot: HTMLDivElement,
-  update: () => void,
-  canAnimate: () => boolean,
-) {
-  const oldHeight = slot.getBoundingClientRect().height;
-  for (const animation of slot.getAnimations()) animation.cancel();
-  update();
-  const height = slot.getBoundingClientRect().height;
-  if (canAnimate() && oldHeight !== height)
-    slot.animate(
-      [
-        { height: oldHeight + "px", overflow: "clip" },
-        { height: height + "px", overflow: "clip" },
-      ],
-      rowMotion,
-    );
 }

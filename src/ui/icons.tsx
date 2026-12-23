@@ -17,24 +17,6 @@ export function ScheduledIcon() {
   );
 }
 
-export function DirectionIcon() {
-  return (
-    <svg
-      className="route-direction-icon"
-      viewBox="0 0 16 16"
-      aria-hidden="true"
-    >
-      <path
-        d="M12.9 3.1a6.93 6.93 0 0 1 0 9.8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 export function CautionIcon() {
   return (
     <svg className="alert-status-icon" viewBox="0 0 16 16" aria-hidden="true">

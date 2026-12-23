@@ -472,6 +472,7 @@ test("filter changes animate the board and reveal rows without sliding unrelated
           },
         );
         return {
+          board: keyframes(document.querySelector(".unit")),
           escapedRows: outsideRows.filter((row) => {
             const bounds = row.getBoundingClientRect();
             return row.contains(
@@ -481,7 +482,6 @@ test("filter changes animate the board and reveal rows without sliding unrelated
               ),
             );
           }).length,
-          filter: keyframes(document.querySelector(".filter-slot")),
           outsideRows: outsideRows.length,
           rows: [...document.querySelectorAll(".train")].map((row) => ({
             frames: keyframes(row),
@@ -496,24 +496,37 @@ test("filter changes animate the board and reveal rows without sliding unrelated
     filtered.rows.map((row) => row.target),
     ["33S", "33S"],
   );
-  assert.ok(filtered.filter.length > 0);
-  assert.equal(filtered.filter[0].height, "0px");
-  assert.ok(parseFloat(filtered.filter.at(-1).height) > 0);
+  assert.ok(filtered.board.length > 0);
+  assert.ok(
+    parseFloat(filtered.board[0].height) >
+      parseFloat(filtered.board.at(-1).height),
+  );
+  assert.equal(
+    await page.locator(".departures").getAttribute("data-hide-directions"),
+    "",
+  );
   await page
-    .locator(".filter-slot")
+    .locator(".unit")
     .evaluate((slot) =>
       Promise.all(slot.getAnimations().map((animation) => animation.finished)),
     );
 
-  const cleared = await clickAndInspect("#clear-destination");
+  const cleared = await clickAndInspect(".route-clear-to");
   assert.deepEqual(
     cleared.rows.map((row) => row.target),
     messages.map((message) => message.target),
   );
   assert.ok(cleared.outsideRows > 0);
   assert.equal(cleared.escapedRows, 0);
-  assert.ok(cleared.filter.length > 0);
-  assert.equal(cleared.filter.at(-1).height, "0px");
+  assert.ok(cleared.board.length > 0);
+  assert.ok(
+    parseFloat(cleared.board[0].height) <
+      parseFloat(cleared.board.at(-1).height),
+  );
+  assert.equal(
+    await page.locator(".departures").getAttribute("data-hide-directions"),
+    null,
+  );
   for (const row of cleared.rows.filter((row) => row.target === "WTC")) {
     assert.ok(row.frames.length > 0);
     assert.ok(row.frames.every((frame) => !frame.transform));
@@ -580,14 +593,8 @@ test("JavaScript-disabled browsers show a fallback and React owns the entire boa
   );
 });
 
-test("filter applies across station boards and clears on a changed station", async (t) => {
-  const wtc = message(
-    "World Trade Center",
-    120,
-    "D93A30",
-    initialTime.toISOString(),
-    "WTC",
-  );
+test("To filters across boards, survives reachable From changes, and clears for impossible routes", async (t) => {
+  const wtc = message("World Trade Center", 120);
   const nwk = message(
     "Newark",
     180,
@@ -604,32 +611,80 @@ test("filter applies across station boards and clears on a changed station", asy
   );
   const { page } = await openBoard(t, {
     query: "station=GRV&path=GRV%2CEXP",
-    results: [station("GRV", [wtc, nwk, street]), station("EXP", [wtc, nwk])],
+    results: [
+      station("GRV", [wtc, nwk, street]),
+      station("EXP", [wtc, nwk]),
+      station("CHR", [street]),
+    ],
   });
+  const swap = page.locator(".route-swap");
+  assert.equal(await swap.isVisible(), false);
   await page.locator(".destination[data-target=WTC]").first().click();
   assert.deepEqual(await page.locator(".destination").allTextContents(), [
     "World Trade Center",
     "World Trade Center",
   ]);
-  await page.locator("#switch-destination-mode").click();
+  assert.equal(await swap.isVisible(), true);
   assert.equal(
-    await page.evaluate(() =>
-      globalThis.pathStorage.getItem("path-filter-mode"),
-    ),
-    "direction",
+    await page.locator(".departures[data-hide-directions]").count(),
+    2,
   );
+  async function choose(code) {
+    await page.locator('[data-station="' + code + '"]').focus();
+    await page.keyboard.press("Enter");
+    await page.locator("#station-map[open]").waitFor({ state: "hidden" });
+  }
   await page.locator("#primary").click();
+  await choose("EXP");
+  assert.equal(new URL(page.url()).searchParams.get("toPath"), "WTC");
+  await swap.click();
+  assert.equal(new URL(page.url()).searchParams.get("station"), "WTC");
+  assert.equal(new URL(page.url()).searchParams.get("toPath"), "EXP");
+  await page.locator(".route-clear-from").click();
+  await page.locator("#station-map[open]").waitFor();
+  assert.equal(await swap.isVisible(), false);
+  await choose("CHR");
+  assert.equal(new URL(page.url()).searchParams.get("toPath"), null);
+  assert.equal(new URL(page.url()).searchParams.get("station"), "CHR");
+  assert.equal(await swap.isVisible(), false);
+});
+
+test("choosing To on the map matches trains serving an intermediate stop and survives reload", async (t) => {
+  const { page } = await openBoard(t);
+  await page.locator("#destination-picker").click();
   await page.locator('[data-station="EXP"]').focus();
   await page.keyboard.press("Enter");
   await page.locator("#station-map[open]").waitFor({ state: "hidden" });
-  assert.equal(await page.locator("#destination-filter").isVisible(), false);
+  assert.equal(await page.locator(".train").count(), 1);
+  assert.equal(new URL(page.url()).searchParams.get("toPath"), "EXP");
+  await page.reload();
+  await page.locator("html.ready").waitFor();
   assert.equal(
-    await page.evaluate(() =>
-      globalThis.pathStorage.getItem("path-filter-mode"),
-    ),
-    "direction",
+    await page.locator(".destination").textContent(),
+    "World Trade Center",
   );
-  assert.equal(new URL(page.url()).searchParams.get("station"), "EXP");
+  assert.equal(await page.locator(".route-swap").isVisible(), true);
+  await page.locator(".route-clear-to").click();
+  assert.equal(await page.locator(".route-swap").isVisible(), false);
+});
+
+test("direction headings filter by their services and cannot be swapped", async (t) => {
+  const { page } = await openBoard(t, {
+    results: [
+      station("GRV", [
+        message("World Trade Center", 120),
+        message("Newark", 180, "D93A30", initialTime.toISOString(), "NWK"),
+      ]),
+    ],
+  });
+  await page.locator('.direction-heading[data-direction="right"]').click();
+  assert.deepEqual(await page.locator(".destination").allTextContents(), [
+    "World Trade Center",
+  ]);
+  assert.equal(await page.locator(".route-swap").isVisible(), false);
+  assert.equal(new URL(page.url()).searchParams.get("filter"), "direction");
+  await page.locator(".route-clear-to").click();
+  assert.equal(await page.locator(".train").count(), 2);
 });
 
 test("a station alert opens the panel and restores focus to its toggle", async (t) => {
@@ -704,11 +759,11 @@ test("a focused train retains focus after its row changes position", async (t) =
     "WTC",
   );
   const nwk = message(
-    "Newark",
+    "33rd Street",
     150,
-    "D93A30",
+    "FF9900",
     initialTime.toISOString(),
-    "NWK",
+    "33S",
   );
   const results = [station("GRV", [wtc, nwk])];
   const { page, refresh } = await openBoard(t, { results });
@@ -723,7 +778,7 @@ test("a focused train retains focus after its row changes position", async (t) =
   await page.waitForFunction(
     () =>
       globalThis.document.querySelector(".destination").dataset.target ===
-      "NWK",
+      "33S",
   );
   assert.equal(
     await target.evaluate((node) => node.closest(".train").dataset.rowKey),

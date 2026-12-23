@@ -1,119 +1,111 @@
 import type { Filter } from "../boards/filter.ts";
-import { required } from "../../extends/typescript.ts";
 import {
   departureDirection,
   stationNames,
   validStationPath,
 } from "../../transit/stations.ts";
-import { normalizeFilter } from "../boards/filter.ts";
+import { directionFilter, stationFilter } from "../boards/filter.ts";
 
 const storage = window.pathStorage;
 
-export function persistFilter(filter: Filter) {
-  const {
-    terminal: destinationFilter,
-    heading: filterHeading,
-    anchor: filterStation,
-    mode: filterMode,
-  } = filter;
+export function persistRoute(selection: string[], filter: Filter) {
   const url = new URL(window.location.href);
-  if (destinationFilter) url.searchParams.set("destination", destinationFilter);
-  else url.searchParams.delete("destination");
-  if (filterHeading) url.searchParams.set("heading", filterHeading);
-  else url.searchParams.delete("heading");
-  if (filterStation) url.searchParams.set("from", filterStation);
-  else url.searchParams.delete("from");
-  if (destinationFilter && filterMode === "direction")
-    url.searchParams.set("filter", "direction");
-  else url.searchParams.delete("filter");
-  window.history.replaceState(null, "", url);
-  try {
-    // Preserve: What I want to persist when the filter is cleared is whether we
-    // filter by direction or by terminal stop, not which direction or which
-    // terminal stop.
-    storage.setItem("path-filter-mode", filterMode);
-    if (destinationFilter)
-      storage.setItem("path-destination-filter", destinationFilter);
-    else storage.removeItem("path-destination-filter");
-    if (filterStation) storage.setItem("path-filter-station", filterStation);
-    else storage.removeItem("path-filter-station");
-    if (filterHeading) storage.setItem("path-filter-heading", filterHeading);
-    else storage.removeItem("path-filter-heading");
-  } catch {
-    // The URL still records the filter.
-  }
-}
+  url.searchParams.set("station", selection[0] ?? "");
+  for (const key of [
+    "path",
+    "destination",
+    "heading",
+    "filter",
+    "from",
+    "toPath",
+  ])
+    url.searchParams.delete(key);
+  if (selection.length > 1) url.searchParams.set("path", selection.join(","));
 
-export function persistSelection(codes: string[], clearFilter: boolean) {
-  const url = new URL(window.location.href);
-  url.searchParams.set("station", required(codes[0]));
-  if (codes.length > 1) url.searchParams.set("path", codes.join(","));
-  else url.searchParams.delete("path");
-  if (clearFilter)
-    for (const key of ["destination", "heading", "filter", "from"])
-      url.searchParams.delete(key);
+  if (filter.kind === "stations")
+    url.searchParams.set("toPath", filter.stops.join(","));
+  if (filter.kind === "direction") {
+    url.searchParams.set("filter", "direction");
+    url.searchParams.set("heading", filter.heading);
+    url.searchParams.set("from", filter.anchor);
+  }
   window.history.replaceState(null, "", url);
+
   try {
-    storage.setItem("path-station-view", required(codes[0]));
-    storage.setItem("path-station-path", codes.join(","));
-    if (clearFilter) {
-      storage.removeItem("path-destination-filter");
-      storage.removeItem("path-filter-heading");
-      storage.removeItem("path-filter-station");
+    storage.setItem("path-station-view", selection[0] ?? "");
+    storage.setItem("path-station-path", selection.join(","));
+    storage.removeItem("path-destination-filter");
+    storage.removeItem("path-filter-mode");
+    storage.removeItem("path-filter-heading");
+    storage.removeItem("path-filter-station");
+    storage.removeItem("path-to-path");
+    if (filter.kind === "stations")
+      storage.setItem("path-to-path", filter.stops.join(","));
+    if (filter.kind === "direction") {
+      storage.setItem("path-filter-heading", filter.heading);
+      storage.setItem("path-filter-station", filter.anchor);
     }
   } catch {
-    /* Best-effort operation. */
+    // The URL still records the route.
   }
 }
 
 export function readPreferences() {
   const params = new URLSearchParams(window.location.search);
   const linked = params.get("station");
-  let filterMode: Filter["mode"] = "terminal";
-  let savedStation;
-  let savedDestination;
-  let savedHeading;
-  let savedPath;
-  let savedAnchor;
-  try {
-    savedStation = storage.getItem("path-station-view");
-    savedDestination = storage.getItem("path-destination-filter");
-    savedHeading = storage.getItem("path-filter-heading");
-    savedAnchor = storage.getItem("path-filter-station");
-    savedPath = storage.getItem("path-station-path");
-    if (storage.getItem("path-filter-mode") === "direction")
-      filterMode = "direction";
-  } catch {
-    // Start from the URL when storage is unavailable.
+  const linkedStation =
+    linked !== null && (linked === "" || Object.hasOwn(stationNames, linked));
+  const linkedFilter =
+    params.has("toPath") ||
+    params.has("destination") ||
+    params.get("filter") === "direction";
+  function saved(key: string) {
+    try {
+      return storage.getItem(key);
+    } catch {
+      return null;
+    }
   }
-  const linkedStation = linked !== null && Object.hasOwn(stationNames, linked);
-  const linkedFilter = params.has("destination");
-  const station = linkedStation ? linked : savedStation;
-  const target =
-    linkedStation || linkedFilter
-      ? params.get("destination")
-      : savedDestination;
-  const heading =
-    linkedStation || linkedFilter ? params.get("heading") : savedHeading;
-  if (linkedFilter)
-    filterMode =
-      params.get("filter") === "direction" ? "direction" : "terminal";
+  const station = linkedStation ? linked : saved("path-station-view");
+  const path = (
+    linkedStation ? params.get("path") : saved("path-station-path")
+  )?.split(",");
+  const selection =
+    station && Object.hasOwn(stationNames, station)
+      ? validStationPath(path) && path[0] === station
+        ? path
+        : [station]
+      : [];
+  const fromLink = linkedStation || linkedFilter;
+  const toPath = (
+    fromLink ? params.get("toPath") : saved("path-to-path")
+  )?.split(",");
+  // Read old shared links and saved preferences as well as the new route
+  // format.
+  const target = fromLink
+    ? params.get("destination")
+    : saved("path-destination-filter");
   const anchor =
-    (linkedStation || linkedFilter ? params.get("from") : savedAnchor) ||
-    station;
-  let selection: string[] = [];
-  if (station && Object.hasOwn(stationNames, station)) {
-    const path = (linkedStation ? params.get("path") : savedPath)?.split(",");
-    selection =
-      validStationPath(path) && path[0] === station ? path : [station];
-  }
-  return {
-    filter: normalizeFilter(
-      target,
-      heading || departureDirection(anchor ?? "", target ?? null),
-      anchor,
-      filterMode,
-    ),
-    selection,
-  };
+    (fromLink ? params.get("from") : saved("path-filter-station")) ||
+    station ||
+    "";
+  const heading = fromLink
+    ? params.get("heading")
+    : saved("path-filter-heading");
+  const byDirection = fromLink
+    ? params.get("filter") === "direction"
+    : !!heading &&
+      !!anchor &&
+      (!target || saved("path-filter-mode") === "direction");
+  const filter = validStationPath(toPath)
+    ? stationFilter(toPath)
+    : byDirection
+      ? directionFilter(
+          anchor,
+          heading || departureDirection(anchor, target) || "",
+        )
+      : stationFilter(
+          target && Object.hasOwn(stationNames, target) ? [target] : [],
+        );
+  return { filter, selection };
 }

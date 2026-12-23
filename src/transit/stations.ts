@@ -154,21 +154,6 @@ export function matchesDirectedServices(
   return !service || services.includes(service);
 }
 
-export function directionFilterDiffers(
-  services: DirectedService[],
-  target: string,
-  stations: string[],
-) {
-  return (
-    services.length > 0 &&
-    stations
-      .flatMap(servicesAtStation)
-      .some(
-        (service) => services.includes(service) !== (service.target === target),
-      )
-  );
-}
-
 // Display names only: direction remains the filter's source of truth.
 export const directionNames = {
   down: "Southbound",
@@ -186,4 +171,37 @@ export function directionFilterName(
   if (name) return name + " only";
   const heading = directionNames[direction];
   return anchor ? heading + " from " + stationNames[anchor] : heading + " only";
+}
+
+// A stop is reachable only when the train runs past it in the advertised
+// direction.
+export function servesDestination(
+  station: string,
+  destination: string,
+  target: string | null,
+  line: string | undefined,
+) {
+  if (!target || station === destination) return false;
+  const routes = lines.filter((service) =>
+    line ? service.code === line : service.ends.includes(target),
+  );
+  return routes.some((route) => {
+    const stops = route.stops;
+    const from = stops.indexOf(station);
+    const to = stops.indexOf(destination);
+    const end = stops.indexOf(target);
+    return (
+      from >= 0 &&
+      to >= 0 &&
+      end >= 0 &&
+      ((from < to && to <= end) || (end <= to && to < from))
+    );
+  });
+}
+
+export function canTravelDirectly(from: string, to: string) {
+  return (
+    from !== to &&
+    lines.some((line) => line.stops.includes(from) && line.stops.includes(to))
+  );
 }
