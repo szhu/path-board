@@ -1,12 +1,15 @@
-import proxyConfig from "./proxy-config.js";
+import type { ProxyConfig } from "./proxy-config.ts";
+import proxyConfig from "./proxy-config.ts";
 
 // Preserve: The proxy rewrite should mostly be done in a function such that if
 // this one shuts down and another one pops up tomorrow, we would only have to
 // change that function.
 export function proxyUrl(
-  url,
-  config = proxyConfig,
-  hostname = globalThis.location?.hostname ?? "",
+  url: string,
+  config: ProxyConfig = proxyConfig,
+  hostname = Reflect.has(globalThis, "location")
+    ? globalThis.location.hostname
+    : "",
 ) {
   const sameOriginHost =
     /(^|\.)(chatgpt\.site|vercel\.app)$/.test(hostname) ||
@@ -45,19 +48,21 @@ export function proxyUrl(
     case "cors.dev":
       return "https://proxy.cors.dev/?url=" + encodeURIComponent(url);
     case "custom":
-      return config.template.replace("{url}", encodeURIComponent(url));
+      if (config.mode === "custom")
+        return config.template.replace("{url}", encodeURIComponent(url));
+      throw new Error("Invalid custom proxy");
     default:
       throw new Error("Unknown PATH proxy: " + mode);
   }
 }
 
-export function fetchViaProxy(url, options) {
+export function fetchViaProxy(url: string, options?: RequestInit) {
   return fetch(proxyUrl(url), options);
 }
 
 // Build an allowlist of exact upstream origins and paths, excluding query
 // strings.
-export function proxyRewrites(urls) {
+export function proxyRewrites(urls: string[]) {
   return Object.fromEntries(
     urls.map((url) => {
       const target = new URL(url);

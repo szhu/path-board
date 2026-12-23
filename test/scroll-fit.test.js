@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindPageScroll } from "../src/page-scroll.js";
+import { bindPageScroll } from "../src/page-scroll.ts";
 
 test("scroll locking adapts to both viewport and content changes", () => {
   let locked;

@@ -5,7 +5,7 @@ import {
   matchTrainRows,
   predictionDisclaimer,
   rowOrderChanged,
-} from "../src/train-rows.js";
+} from "../src/train-rows.ts";
 
 function row(seconds, target = "WTC", color = "red") {
   return {

@@ -7,7 +7,7 @@ import {
   alertTitle,
   groupAlerts,
   lineAlertLevel,
-} from "../src/alerts.js";
+} from "../src/alerts.ts";
 
 function row(ebid, timestamp, state, subject, body = subject) {
   return {

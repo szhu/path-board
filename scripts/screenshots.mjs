@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { feeds } from "../src/data/feeds.js";
-import { proxyUrl } from "../src/proxy.js";
+import { feeds } from "../src/data/feeds.ts";
+import { proxyUrl } from "../src/proxy.ts";
 
 const snapshot = JSON.parse(
   await readFile("scripts/screenshot-data.json", "utf8"),

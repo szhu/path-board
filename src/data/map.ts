@@ -1,3 +1,7 @@
+import { required } from "../invariants.ts";
+
+export type Point = [number, number];
+
 export const columns = {
   coast: 48,
   east: 68,
@@ -12,7 +16,7 @@ const exchangeRow =
   6 + (columns.middle - columns.grove) / (columns.east - columns.grove);
 
 // Keep stations in map-reading order for keyboard navigation.
-export const layout = [
+export const layout: [string, number, keyof typeof columns][] = [
   ["NWK", 0, "west"],
   ["33S", 0, "east"],
   ["HAR", 1.25, "west"],
@@ -33,20 +37,23 @@ export const layout = [
 // Preserve: At Exchange Place, the red and green were crossing over
 // unnecessarily. Swapping the order at WTC–Exchange keeps the green line on the
 // inside during the turn northwards.
-export const mapColors = [
+export const mapColors: [string, string][] = [
   ["GRE", "#4d8d27"],
   ["BLU", "#2c74b8"],
   ["YEL", "#d4860d"],
   ["RED", "#c44339"],
 ];
 
-export const labelPlacement = {
+export const labelPlacement: Record<string, string> = {
   EXP: "below-left",
   HOB: "above",
   NEW: "below-right",
 };
 
-export const columnSides = { grove: "west", terminal: "coast" };
+export const columnSides: Partial<Record<keyof typeof columns, string>> = {
+  grove: "west",
+  terminal: "coast",
+};
 
 // Preserve: Have curved turns instead of angles where possible. Make the curves
 // as large as possible without messing up alignment of things that should be in
@@ -54,24 +61,26 @@ export const columnSides = { grove: "west", terminal: "coast" };
 
 // Draw the major route bends, not a separate decorative S-curve at every
 // station.
-function cubicPoints(start, c, d, end) {
+function cubicPoints(start: Point, c: Point, d: Point, end: Point): Point[] {
   return Array.from({ length: 33 }, (_, i) => {
     const t = i / 32,
       k = 1 - t;
-    return [0, 1].map(
+    return ([0, 1] as const).map(
       (j) =>
         k * k * k * start[j] +
         3 * k * k * t * c[j] +
         3 * k * t * t * d[j] +
         t * t * t * end[j],
-    );
+    ) as Point;
   });
 }
-function arcPoints(angle, point) {
+
+function arcPoints(angle: number, point: (angle: number) => Point) {
   return Array.from({ length: 33 }, (_, i) => point((angle * i) / 32));
 }
-function joinPoints(...pieces) {
-  const joined = [];
+
+function joinPoints(...pieces: Point[][]) {
+  const joined: Point[] = [];
   for (const piece of pieces)
     for (const point of piece) {
       const last = joined.at(-1);
@@ -81,10 +90,13 @@ function joinPoints(...pieces) {
   return joined;
 }
 
-export function mapEdgePoints(key, points) {
+export function mapEdgePoints(
+  key: string,
+  points: Map<string, Point>,
+): Point[] {
   const [a, b] = key.split("/");
-  const start = points.get(a),
-    end = points.get(b);
+  const start = required(points.get(required(a))),
+    end = required(points.get(required(b)));
   const [ax, ay] = start,
     [bx, by] = end,
     dx = bx - ax,
@@ -104,8 +116,8 @@ export function mapEdgePoints(key, points) {
   // Blue and orange use the same eastward corridor and Manhattan turn. Their
   // lanes are separated by the normal offsets below.
   if (key === "HOB/CHR" || key === "NEW/CHR") {
-    const [hx, hy] = points.get("HOB"),
-      [nx, ny] = points.get("NEW");
+    const [hx, hy] = required(points.get("HOB")),
+      [nx, ny] = required(points.get("NEW"));
     const r = Math.min((bx - hx) * 0.32, (ny - by) * 0.25);
     const crossY = by + r;
     const last = arcPoints(Math.PI / 2, (t) => [
@@ -128,6 +140,7 @@ export function mapEdgePoints(key, points) {
     ]);
     return joinPoints([start], corner, last);
   }
+
   if (key === "JSQ/GRV")
     return cubicPoints(
       start,
@@ -137,8 +150,9 @@ export function mapEdgePoints(key, points) {
     );
   if (key === "GRV/NEW")
     return cubicPoints(start, [ax + dx * 0.8, ay], [bx, ay + dy * 0.45], end);
+
   if (key === "NEW/EXP") {
-    const [wx, wy] = points.get("WTC");
+    const [wx, wy] = required(points.get("WTC"));
     // Meet the straight red/green WTC approach tangentially.
     const run = dx * 0.65;
     return cubicPoints(
@@ -153,7 +167,7 @@ export function mapEdgePoints(key, points) {
 
 // Around the river crossings, neighboring routes retain distinct, parallel
 // lanes even where their station-to-station edges differ.
-export const edgeLaneEnds = {
+export const edgeLaneEnds: Record<string, Point> = {
   "GRV/NEW": [-2.5, -2.5],
   "HOB/CHR": [-2.5, -2.5],
   "HOB/NEW": [2.5, 2.5],

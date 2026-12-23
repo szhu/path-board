@@ -1,9 +1,33 @@
-import { lineAlertLevel } from "./alerts.js";
-import { constants } from "./constants.js";
-import { countdown, predictionExpiry } from "./countdown.js";
-import { supplementDepartures, upcomingScheduled } from "./schedule.js";
-import { departureDirection, lines } from "./stations.js";
-import { matchTrainRows } from "./train-rows.js";
+import type { AlertLevel } from "./alerts.ts";
+import type {
+  Departure,
+  DepartureFeed,
+  KeyedDeparture,
+} from "./departure-types.ts";
+import type { Timetable } from "./schedule.ts";
+
+interface BoardInput {
+  alertLines: Map<string, AlertLevel>;
+  code: string;
+  data: DepartureFeed | undefined;
+  failed: boolean;
+  filterActive: boolean;
+  healthyLines: Map<string, number>;
+  matchesFilter: (train: Departure) => boolean;
+  now: number;
+  previous: KeyedDeparture[];
+  previousSignature: string | undefined;
+  timetable: Timetable | undefined;
+}
+
+export type TrainRow = ReturnType<typeof projectBoard>["trains"][number];
+
+import { lineAlertLevel } from "./alerts.ts";
+import { constants } from "./constants.ts";
+import { countdown, predictionExpiry } from "./countdown.ts";
+import { supplementDepartures, upcomingScheduled } from "./schedule.ts";
+import { departureDirection, lines } from "./stations.ts";
+import { matchTrainRows } from "./train-rows.ts";
 
 export function projectBoard({
   alertLines,
@@ -17,7 +41,7 @@ export function projectBoard({
   previous,
   previousSignature,
   timetable,
-}) {
+}: BoardInput) {
   let nextChangeAt = Infinity;
   const station = data?.stations[code];
   const live = (station?.departures ?? []).filter(
@@ -57,7 +81,7 @@ export function projectBoard({
       station: code,
       train,
       unconfirmed: train.scheduled
-        ? !healthyLines.has(line)
+        ? line === undefined || !healthyLines.has(line)
         : now >= predictionExpiry(train),
     };
   });

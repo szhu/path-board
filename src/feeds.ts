@@ -1,21 +1,22 @@
-import { constants } from "./constants.js";
+import { constants } from "./constants.ts";
+import { required } from "./invariants.ts";
 
-export function departureRefreshDelay(now) {
+export function departureRefreshDelay(now: number) {
   return constants.departuresRefreshMs - (now % constants.departuresRefreshMs);
 }
 
-const requests = new Map();
+const requests = new Map<string, Map<string, AbortController>>();
 
-export function beginFeedRequest(url, kind = "auto") {
+export function beginFeedRequest(url: string, kind = "auto") {
   if (!requests.has(url)) requests.set(url, new Map());
-  const slots = requests.get(url);
+  const slots = required(requests.get(url));
   slots.get(kind)?.abort();
   const controller = new AbortController();
   slots.set(kind, controller);
   return {
     // Only a successful request or the last failed request publishes its
     // outcome.
-    finish(success) {
+    finish(success: boolean) {
       if (slots.get(kind) !== controller) return false;
       slots.delete(kind);
       if (success) {
@@ -29,12 +30,12 @@ export function beginFeedRequest(url, kind = "auto") {
   };
 }
 
-export async function waitForInitialData(requests) {
-  let timer;
+export async function waitForInitialData(requests: Promise<unknown>[]) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       Promise.allSettled(requests),
-      new Promise((resolve) => {
+      new Promise<void>((resolve) => {
         timer = setTimeout(resolve, constants.initialDataWaitMs);
       }),
     ]);

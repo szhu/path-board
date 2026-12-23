@@ -4,7 +4,7 @@ import {
   countdown,
   departedExpiry,
   predictionExpiry,
-} from "../src/countdown.js";
+} from "../src/countdown.ts";
 
 test("countdown boundaries exactly follow the displayed rounded minutes", () => {
   const train = { arrivesAt: 180_000 };

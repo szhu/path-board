@@ -1,5 +1,10 @@
-import { constants } from "./constants.js";
+import { constants } from "./constants.ts";
+import { required } from "./invariants.ts";
 
+interface RenderedBoard {
+  list: HTMLElement;
+  unit: HTMLElement;
+}
 // Ignore subpixel changes in row position or board height. Reviewed 2026-12.
 const minAnimationMovementPx = 1;
 
@@ -9,20 +14,21 @@ export const rowMotion = {
 };
 
 export function animateTrainRows(
-  board,
-  rows,
-  before,
-  oldHeight,
-  previousFilterKeys,
+  board: RenderedBoard,
+  rows: HTMLElement[],
+  before: Map<string, number>,
+  oldHeight: number,
+  previousFilterKeys: Set<string> | null,
 ) {
   const unit = board.unit.getBoundingClientRect();
   const top = board.list.getBoundingClientRect().top;
   const firstTrailing = previousFilterKeys
-    ? rows.findLastIndex((row) => before.has(row.dataset.rowKey)) + 1
+    ? rows.findLastIndex((row) => before.has(required(row.dataset["rowKey"]))) +
+      1
     : rows.length;
   const trailing = rows
     .slice(firstTrailing)
-    .find((row) => previousFilterKeys.has(row.dataset.rowKey))
+    .find((row) => previousFilterKeys?.has(required(row.dataset["rowKey"])))
     ?.getBoundingClientRect();
   // Preserve: The later ones should slide in from the bottom, clipped by the
   // board.
@@ -34,11 +40,13 @@ export function animateTrainRows(
         unit.top + oldHeight - board.unit.clientTop - trailing.top,
       )
     : 0;
+
   for (const [index, row] of rows.entries()) {
     if (!row.getClientRects().length) continue;
-    const oldTop = before.get(row.dataset.rowKey);
+    const oldTop = before.get(required(row.dataset["rowKey"]));
     const slidesFromBottom =
-      index >= firstTrailing && previousFilterKeys.has(row.dataset.rowKey);
+      index >= firstTrailing &&
+      previousFilterKeys?.has(required(row.dataset["rowKey"]));
     if (oldTop === undefined && !slidesFromBottom) {
       row.animate(
         previousFilterKeys && index < firstTrailing
@@ -59,6 +67,7 @@ export function animateTrainRows(
         rowMotion,
       );
   }
+
   const height = board.unit.getBoundingClientRect().height;
   if (Math.abs(oldHeight - height) >= minAnimationMovementPx) {
     board.unit.animate(

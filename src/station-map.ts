@@ -1,37 +1,52 @@
-import { constants } from "./constants.js";
-import { labelPlacement } from "./data/map.js";
-import { mapTargets } from "./map-targets.js";
-import { mapTracks } from "./map-tracks.js";
+import type {
+  GesturePhase,
+  StationPreview,
+  StationTarget,
+} from "./station-gesture.ts";
+import { constants } from "./constants.ts";
+import { labelPlacement } from "./data/map.ts";
+import { required } from "./invariants.ts";
+import { mapTargets } from "./map-targets.ts";
+import { mapTracks } from "./map-tracks.ts";
 import {
   bindStationGesture,
   stationHitAt,
   updateStationPreview,
-} from "./station-gesture.js";
+} from "./station-gesture.ts";
 import {
   adjacentStations,
   setRangeLabel,
   stationGroups,
   stationNames,
-} from "./stations.js";
+} from "./stations.ts";
 
-export function setupStationMap({ onStation, onNeighbor, onDrop }) {
-  const dialog = document.querySelector("#station-map");
-  const main = document.querySelector("main");
-  const diagram = document.querySelector("#map-diagram");
-  const tracks = diagram.querySelector("svg");
-  const regions = dialog.querySelector(".map-regions");
+export function setupStationMap(options: {
+  onDrop: (range: string[]) => void;
+  onNeighbor: (code: string) => void;
+  onStation: (code: string) => void;
+}) {
+  const dialog = required(
+    document.querySelector<HTMLDialogElement>("#station-map"),
+  );
+  const main = required(document.querySelector("main"));
+  const diagram = required(document.querySelector<HTMLElement>("#map-diagram"));
+  const tracks = required(diagram.querySelector("svg"));
+  const regions = required(dialog.querySelector<HTMLElement>(".map-regions"));
   for (const [region] of stationGroups) {
     const label = document.createElement("span");
     label.textContent = region;
     regions.append(label);
   }
-  const status = document.querySelector("#map-status");
-  const buttons = new Map();
-  const heading = dialog.querySelector("h2");
+  const status = required(document.querySelector<HTMLElement>("#map-status"));
+  const buttons = new Map<
+    string,
+    { button: HTMLButtonElement; dot: HTMLSpanElement; label: HTMLSpanElement }
+  >();
+  const heading = required(dialog.querySelector("h2"));
   const idleTitle = "Choose a station";
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
 
-  function setTitlePart(part, value) {
+  function setTitlePart(part: HTMLElement, value: string) {
     if (part.textContent === value) return;
     part.getAnimations().forEach((animation) => animation.cancel());
     part.textContent = value;
@@ -40,23 +55,30 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
         duration: constants.interactionFeedbackMs,
       });
   }
-  let selection = [];
-  let preview;
+  let selection: string[] = [];
+  let preview: StationPreview | undefined;
   let pressedBackdrop = false;
-  let returnFocus;
+  let returnFocus: HTMLElement | null;
 
   // Preserve: Allow me to tap outside the map selector to close.
   document.addEventListener(
     "pointerdown",
     (event) => {
-      pressedBackdrop = dialog.open && !dialog.contains(event.target);
+      pressedBackdrop =
+        dialog.open &&
+        !dialog.contains(event.target instanceof Node ? event.target : null);
     },
     true,
   );
+
   document.addEventListener(
     "click",
     (event) => {
-      if (pressedBackdrop && dialog.open && !dialog.contains(event.target)) {
+      if (
+        pressedBackdrop &&
+        dialog.open &&
+        !dialog.contains(event.target instanceof Node ? event.target : null)
+      ) {
         event.preventDefault();
         dialog.close();
       }
@@ -64,6 +86,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     },
     true,
   );
+
   document.addEventListener("keydown", (event) => {
     if (dialog.open && event.key === "Escape") {
       event.preventDefault();
@@ -104,7 +127,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     renderSelection();
   }
 
-  function targetAt(event) {
+  function targetAt(event: PointerEvent): StationTarget {
     const x = event.clientX,
       y = event.clientY;
     const area = diagram.getBoundingClientRect();
@@ -123,7 +146,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     return { code: stationHitAt(x, y, markup) };
   }
 
-  function handleDrag(event, phase) {
+  function handleDrag(event: PointerEvent, phase: GesturePhase) {
     if (!dialog.open) return;
     if (phase === "start") {
       const { code } = targetAt(event);
@@ -132,11 +155,13 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       renderSelection();
       return true;
     }
+
     if (!preview) return;
     if (phase === "end") {
       clearDrag();
       return;
     }
+
     preview = updateStationPreview(preview, targetAt(event));
     if (phase === "drop") {
       const range = preview.range;
@@ -145,7 +170,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
         // Preserve: Drag and let go needs to close the selector!
         renderSelection();
         dialog.close();
-        onDrop(range);
+        options.onDrop(range);
       } else clearDrag();
     } else renderSelection();
   }
@@ -162,9 +187,10 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "map-station";
-    button.dataset.side = side;
-    button.dataset.station = code;
-    if (labelPlacement[code]) button.dataset.label = labelPlacement[code];
+    button.dataset["side"] = side;
+    button.dataset["station"] = code;
+    const placement = labelPlacement[code];
+    if (placement) button.dataset["label"] = placement;
     for (const [name, value] of Object.entries(style))
       button.style.setProperty(name, String(value));
 
@@ -172,15 +198,15 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     dot.className = "map-node";
     const label = document.createElement("span");
     label.className = "map-station-name";
-    label.textContent = stationNames[code];
+    label.textContent = required(stationNames[code]);
     button.append(dot, label);
 
     // Pointer gestures are handled on the diagram; keyboard activation stays on
     // each button.
     button.addEventListener("click", (event) => {
-      if (event.detail || event.pointerType) return;
+      if (event.detail || ("pointerType" in event && event.pointerType)) return;
       dialog.close();
-      onStation(code);
+      options.onStation(code);
     });
     button.addEventListener("keydown", (event) => {
       if (
@@ -190,7 +216,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       )
         return;
       event.preventDefault();
-      if (!event.repeat) onNeighbor(code);
+      if (!event.repeat) options.onNeighbor(code);
     });
     diagram.append(button);
     buttons.set(code, { button, dot, label });
@@ -223,14 +249,17 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     open() {
       if (dialog.open) return;
       clearDrag();
-      returnFocus = document.activeElement;
+      returnFocus =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       dialog.inert = false;
       // Keep iOS status bar sampling outside the browser's modal top layer.
       dialog.show();
       main.inert = true;
       draw();
     },
-    update(codes) {
+    update(codes: string[]) {
       selection = codes;
       renderSelection();
       const neighbors = adjacentStations(codes[0]);
@@ -239,7 +268,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
           button.setAttribute("aria-keyshortcuts", "Shift+Enter");
         else button.removeAttribute("aria-keyshortcuts");
         button.setAttribute("aria-pressed", String(codes.includes(id)));
-        button.setAttribute("aria-label", stationNames[id]);
+        button.setAttribute("aria-label", required(stationNames[id]));
       }
       if (dialog.open)
         status.textContent =

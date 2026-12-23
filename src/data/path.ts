@@ -1,4 +1,6 @@
-export const stationGroups = [
+export type Heading = "down" | "up" | "left" | "right";
+
+export const stationGroups: [string, [string, string][]][] = [
   [
     "New Jersey",
     [
@@ -80,7 +82,7 @@ export const lineDefinitions = [
 
 // Physical edge headings. The optional fourth value overrides the reverse
 // heading.
-export const edgeHeadings = [
+export const edgeHeadings: [string, string, Heading, Heading?][] = [
   ["NWK", "HAR", "right"],
   ["HAR", "JSQ", "right"],
   ["JSQ", "GRV", "right"],
@@ -97,7 +99,7 @@ export const edgeHeadings = [
   ["HOB", "CHR", "right"],
 ];
 
-export const alertStationAliases = {
+export const alertStationAliases: Record<string, string> = {
   "33": "33S",
   "33RD": "33S",
   "HOBOKEN": "HOB",
@@ -105,7 +107,7 @@ export const alertStationAliases = {
 
 export const timeZone = "America/New_York";
 
-export const terminalSetNames = {
+export const terminalSetNames: Record<string, string> = {
   "33S+WTC": "New York-bound",
   "HOB+JSQ": "New Jersey-bound",
   "HOB+NWK": "New Jersey-bound",

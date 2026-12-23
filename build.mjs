@@ -1,8 +1,9 @@
 import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, extname } from "node:path";
-import { constants } from "./src/constants.js";
-import { feeds } from "./src/data/feeds.js";
-import { proxyRewrites } from "./src/proxy.js";
+import { extname } from "node:path";
+import { build } from "vite";
+import { constants } from "./src/constants.ts";
+import { feeds } from "./src/data/feeds.ts";
+import { proxyRewrites } from "./src/proxy.ts";
 
 const contentTypes = {
   ".css": "text/css",
@@ -33,24 +34,19 @@ if (mode === "custom") {
   config.template = template;
 }
 await rm("dist", { force: true, recursive: true });
+await build({ define: { __PATH_PROXY_CONFIG__: JSON.stringify(config) } });
 const assets = {};
-const clientFiles = glob(
-  ["index.html", "manifest.webmanifest", "icon-*.png", "*.css", "**/*.js"],
-  { cwd: "src", exclude: ["worker.js"] },
-);
-for await (const file of clientFiles) {
+for await (const file of glob("**/*.*", { cwd: "dist/client" })) {
   const name = file.replaceAll("\\", "/");
   const type = contentTypes[extname(name)];
+  if (!type) throw new Error("Unknown asset type: " + name);
   const binary = type === "image/png";
-  const body =
-    name === "proxy-config.js"
-      ? "export default " + JSON.stringify(config) + ";\n"
-      : await readFile("src/" + name, binary ? "base64" : "utf8");
+  const body = await readFile(
+    "dist/client/" + name,
+    binary ? "base64" : "utf8",
+  );
   const path = name === "index.html" ? "/" : "/" + name;
   assets[path] = { binary, body, type };
-  const destination = "dist/client/" + name;
-  await mkdir(dirname(destination), { recursive: true });
-  await writeFile(destination, body, binary ? "base64" : "utf8");
 }
 await mkdir("dist/server", { recursive: true });
 const worker = await readFile("src/worker.js", "utf8");

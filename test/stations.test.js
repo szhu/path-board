@@ -13,7 +13,7 @@ import {
   servicesInDirection,
   stationNames,
   validStationPath,
-} from "../src/stations.js";
+} from "../src/stations.ts";
 
 function terminalsInDirection(station, direction) {
   return new Set(

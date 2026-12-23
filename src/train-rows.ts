@@ -1,12 +1,14 @@
-import { constants } from "./constants.js";
+import type { Departure, KeyedDeparture } from "./departure-types.ts";
+import { constants } from "./constants.ts";
+import { finite } from "./invariants.ts";
 
-function departureSortTime(train) {
-  return train.name && train.color && Number.isFinite(train.arrivesAt)
+function departureSortTime(train: Departure) {
+  return train.name && train.color && finite(train.arrivesAt)
     ? train.arrivesAt
     : Infinity;
 }
 
-export function compareDepartures(a, b) {
+export function compareDepartures(a: Departure, b: Departure) {
   const first = departureSortTime(a);
   const second = departureSortTime(b);
   return first === second ? 0 : first - second;
@@ -14,14 +16,17 @@ export function compareDepartures(a, b) {
 
 // Preserve: Use a simple deterministic algorithm to animate trains that are
 // likely the same one over time.
-export function matchTrainRows(previous, incoming) {
+export function matchTrainRows(
+  previous: KeyedDeparture[],
+  incoming: Departure[],
+): KeyedDeparture[] {
   let nextRowKey = previous.reduce(
     (max, train) => Math.max(max, train.rowKey),
     0,
   );
-  const used = new Set();
-  const matches = new Map();
-  function match(old, train) {
+  const used = new Set<KeyedDeparture>();
+  const matches = new Map<Departure, number>();
+  function match(old: KeyedDeparture, train: Departure) {
     used.add(old);
     matches.set(train, old.rowKey);
   }
@@ -45,8 +50,8 @@ export function matchTrainRows(previous, incoming) {
         (old.line && train.line
           ? old.line !== train.line
           : old.color !== train.color) ||
-        !Number.isFinite(old.arrivesAt) ||
-        !Number.isFinite(train.arrivesAt)
+        !finite(old.arrivesAt) ||
+        !finite(train.arrivesAt)
       )
         continue;
       const difference = Math.abs(old.arrivesAt - train.arrivesAt);
@@ -54,25 +59,32 @@ export function matchTrainRows(previous, incoming) {
         pairs.push({ difference, old, train });
     }
   }
+
   pairs.sort((a, b) => a.difference - b.difference);
   for (const { old, train } of pairs) {
     if (used.has(old) || matches.has(train)) continue;
     match(old, train);
   }
+
   return incoming.map((train) => ({
     ...train,
     rowKey: matches.get(train) ?? ++nextRowKey,
   }));
 }
 
-export function rowOrderChanged(previous, incoming) {
+export function rowOrderChanged(
+  previous: KeyedDeparture[],
+  incoming: KeyedDeparture[],
+) {
   return (
     previous.length !== incoming.length ||
-    previous.some((row, index) => row.rowKey !== incoming[index].rowKey)
+    previous.some((row, index) => row.rowKey !== incoming[index]?.rowKey)
   );
 }
 
-export function predictionDisclaimer(rows) {
+export function predictionDisclaimer(
+  rows: { train: Departure; unconfirmed: boolean }[],
+) {
   const scheduled = rows.some((row) => row.unconfirmed && row.train.scheduled);
   const live = rows.some((row) => row.unconfirmed && !row.train.scheduled);
   const notes = [];

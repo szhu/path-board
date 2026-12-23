@@ -1,7 +1,30 @@
-import { lineCodeForColor, stationNames } from "./stations.js";
-import { compareDepartures } from "./train-rows.js";
+import type {
+  Departure,
+  DepartureFeed,
+  DepartureStations,
+} from "./departure-types.ts";
 
-function parseTrain(message) {
+interface RawDeparture {
+  headSign?: unknown;
+  lastUpdated?: unknown;
+  lineColor?: unknown;
+  secondsToArrival?: unknown;
+  target?: unknown;
+}
+interface RawDirection {
+  messages?: (RawDeparture | null)[];
+}
+interface RawStation {
+  consideredStation?: unknown;
+  destinations?: (RawDirection | null)[];
+}
+interface RawFeed {
+  results?: (RawStation | null)[];
+}
+import { lineCodeForColor, stationNames } from "./stations.ts";
+import { compareDepartures } from "./train-rows.ts";
+
+function parseTrain(message: RawDeparture | null | undefined): Departure {
   const { headSign, secondsToArrival, lastUpdated, lineColor, target } =
     message ?? {};
   const updated =
@@ -35,11 +58,15 @@ function parseTrain(message) {
 // Preserve: Always show all matching entries, and if anything is unusable show
 // a - or ? and sort it last. If it's unusable to the point of not even knowing
 // what station it goes under, then omit it. No freshness cutoff at ingestion.
-export function parseDepartures(feed, checkedAt) {
+export function parseDepartures(
+  feed: RawFeed | null | undefined,
+  checkedAt: number,
+): DepartureFeed {
   if (!Array.isArray(feed?.results)) throw new Error("Invalid PATH response");
-  const stations = Object.create(null);
+  const stations: DepartureStations = Object.create(null);
   for (const station of feed.results) {
-    const code = station?.consideredStation;
+    if (!station) continue;
+    const code = station.consideredStation;
     if (typeof code !== "string" || !Object.hasOwn(stationNames, code))
       continue;
     const { departures } = (stations[code] ??= { departures: [] });
@@ -50,7 +77,7 @@ export function parseDepartures(feed, checkedAt) {
         departures.push(parseTrain(message));
     }
   }
-  for (const { departures } of Object.values(stations))
-    departures.sort(compareDepartures);
+  for (const station of Object.values(stations))
+    station?.departures.sort(compareDepartures);
   return { checkedAt, stations };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindPageScroll } from "../src/page-scroll.js";
+import { bindPageScroll } from "../src/page-scroll.ts";
 
 function setup(reducedMotion = false, supportsScrollEnd = true) {
   let locked = false;

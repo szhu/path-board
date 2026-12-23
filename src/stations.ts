@@ -1,27 +1,32 @@
+import type { Heading } from "./data/path.ts";
 import {
   edgeHeadings,
   lineDefinitions,
   stationGroups,
   terminalSetNames,
-} from "./data/path.js";
+} from "./data/path.ts";
+import { required } from "./invariants.ts";
 
 export { stationGroups };
 
 export const stationEntries = stationGroups.flatMap(([, stations]) => stations);
 
-export const stationNames = Object.fromEntries(stationEntries);
+export const stationNames: Record<string, string> =
+  Object.fromEntries(stationEntries);
 
 // Regular services define the map; the combined service follows existing edges.
 export const lines = lineDefinitions.map((line) => {
-  const ends = [line.stops[0], line.stops.at(-1)];
+  const ends = [required(line.stops[0]), required(line.stops.at(-1))];
   return {
     ...line,
     code: ends.join("-") + (line.via ? " VIA " + line.via : ""),
     color:
       line.color ??
-      line.components
+      required(line.components)
         .map(
-          (id) => lineDefinitions.find((item) => item.scheduleId === id).color,
+          (id) =>
+            required(lineDefinitions.find((item) => item.scheduleId === id))
+              .color,
         )
         .join(","),
     ends,
@@ -32,57 +37,62 @@ export const routes = lines
   .filter((line) => !line.via)
   .map((line) => line.stops);
 
-function colorKey(color) {
+function colorKey(color: string | null | undefined) {
   return color?.split(",").sort().join(",");
 }
 const lineByColor = new Map(
   lines.map((line) => [colorKey(line.color), line.code]),
 );
 
-export function lineCodeForColor(color) {
+export function lineCodeForColor(color: string | null | undefined) {
   return lineByColor.get(colorKey(color));
 }
 
 // One graph, derived from the routes, shared by the map, drag and persistence.
-export function routeEdges(route) {
-  return route.slice(1).map((stop, i) => [route[i], stop]);
+export function routeEdges(route: string[]): [string, string][] {
+  return route.slice(1).map((stop, i) => [required(route[i]), stop]);
 }
 
 const adjacency = new Map(
-  Object.keys(stationNames).map((code) => [code, new Set()]),
+  Object.keys(stationNames).map((code) => [code, new Set<string>()]),
 );
 for (const route of routes)
   for (const [a, b] of routeEdges(route)) {
-    adjacency.get(a).add(b);
-    adjacency.get(b).add(a);
+    required(adjacency.get(a)).add(b);
+    required(adjacency.get(b)).add(a);
   }
 
-export function adjacentStations(code) {
-  return [...(adjacency.get(code) ?? [])];
+export function adjacentStations(code: string | undefined) {
+  return [...(code === undefined ? [] : (adjacency.get(code) ?? []))];
 }
 
 // Preserve: Allow dragging to select as many stations as possible as long as
 // they are in a line and adjacent.
-export function validStationPath(path) {
+export function validStationPath(path: unknown): path is string[] {
   return (
     Array.isArray(path) &&
     path.length > 0 &&
     new Set(path).size === path.length &&
     path.every(
       (code, i) =>
-        adjacency.has(code) && (!i || adjacency.get(path[i - 1]).has(code)),
+        adjacency.has(code) && (!i || adjacency.get(path[i - 1])?.has(code)),
     )
   );
 }
 
 // When the pointer jumps over stops, fill only an unambiguous shortest path.
-function shortestPath(from, to, excluded = []) {
-  if (!adjacency.has(from) || !adjacency.has(to)) return null;
+function shortestPath(
+  from: string | undefined,
+  to: string,
+  excluded: string[] = [],
+) {
+  if (from === undefined || !adjacency.has(from) || !adjacency.has(to))
+    return null;
   const queue = [[from]],
     blocked = new Set(excluded);
-  let best;
+  let best: string[] | undefined;
   for (let i = 0; i < queue.length; i++) {
-    const path = queue[i],
+    const path = required(queue[i]),
       last = path.at(-1);
     if (best && path.length > best.length) break;
     if (last === to) {
@@ -98,7 +108,7 @@ function shortestPath(from, to, excluded = []) {
   return best ?? null;
 }
 
-export function extendStationRange(current, target) {
+export function extendStationRange(current: string[], target: string) {
   const index = current.indexOf(target);
   if (index >= 0) return current.slice(0, index + 1);
   const next = shortestPath(current.at(-1), target, current.slice(0, -1));
@@ -108,35 +118,37 @@ export function extendStationRange(current, target) {
 // Preserve: Separate stations with an en dash like a range, and only show the
 // ends of the range.
 export function setRangeLabel(
-  container,
-  codes,
+  container: HTMLElement,
+  codes: string[],
   idle = "Choose a station",
-  animatePart,
+  animatePart?: (part: HTMLElement, value: string) => void,
 ) {
-  const [first, dash, last] = container.children;
+  const [first, dash, last] = Array.from(container.children) as HTMLElement[];
   const range = codes.length > 1;
   const values = [
-    stationNames[codes[0]] ?? idle,
+    stationNames[codes[0] ?? ""] ?? idle,
     range ? " – " : "",
-    range ? stationNames[codes.at(-1)] : "",
+    range ? (stationNames[codes.at(-1) ?? ""] ?? "") : "",
   ];
-  for (const [i, part] of [first, dash, last].entries()) {
-    part.hidden = !values[i];
-    if (part.textContent !== values[i]) {
-      if (animatePart) animatePart(part, values[i]);
-      else part.textContent = values[i];
+  for (const [i, element] of [first, dash, last].entries()) {
+    const part = required(element);
+    const value = required(values[i]);
+    part.hidden = !value;
+    if (part.textContent !== value) {
+      if (animatePart) animatePart(part, value);
+      else part.textContent = value;
     }
   }
   container.title = values.join("");
 }
 
-const oppositeHeading = {
+const oppositeHeading: Record<Heading, Heading> = {
   down: "up",
   left: "right",
   right: "left",
   up: "down",
 };
-const headings = new Map(
+const headings = new Map<string, Heading>(
   edgeHeadings.flatMap(
     ([a, b, forward, reverse = oppositeHeading[forward]]) => [
       [a + "/" + b, forward],
@@ -145,9 +157,18 @@ const headings = new Map(
   ),
 );
 
-export function departureDirection(station, target, route = null) {
-  if (station === target || !Object.hasOwn(stationNames, station)) return;
-  const directions = new Set();
+export function departureDirection(
+  station: string,
+  target: string | null,
+  route: string[] | null = null,
+) {
+  if (
+    target === null ||
+    station === target ||
+    !Object.hasOwn(stationNames, station)
+  )
+    return;
+  const directions = new Set<Heading | undefined>();
   for (const stops of route ? [route] : lines.map((line) => line.stops)) {
     const from = stops.indexOf(station),
       to = stops.indexOf(target);
@@ -159,17 +180,23 @@ export function departureDirection(station, target, route = null) {
   if (directions.size === 1) return directions.values().next().value;
 }
 
-const directedServices = lines.flatMap((line) =>
+export interface DirectedService {
+  line: string;
+  stops: string[];
+  target: string;
+}
+
+const directedServices: DirectedService[] = lines.flatMap((line) =>
   line.ends.map((target) => ({ line: line.code, stops: line.stops, target })),
 );
 
-export function servicesAtStation(station) {
+export function servicesAtStation(station: string) {
   return directedServices.filter(
     (service) => service.target !== station && service.stops.includes(station),
   );
 }
 
-export function servicesInDirection(station, direction) {
+export function servicesInDirection(station: string, direction: string) {
   if (!Object.hasOwn(directionNames, direction)) return [];
   return servicesAtStation(station).filter(
     (service) =>
@@ -177,7 +204,11 @@ export function servicesInDirection(station, direction) {
   );
 }
 
-export function matchesDirectedServices(services, target, line) {
+export function matchesDirectedServices(
+  services: DirectedService[],
+  target: string | null,
+  line: string | undefined,
+) {
   const service = directedServices.find(
     (service) => service.line === line && service.target === target,
   );
@@ -185,7 +216,11 @@ export function matchesDirectedServices(services, target, line) {
   return !service || services.includes(service);
 }
 
-export function directionFilterDiffers(services, target, stations) {
+export function directionFilterDiffers(
+  services: DirectedService[],
+  target: string,
+  stations: string[],
+) {
   return (
     services.length > 0 &&
     stations
@@ -204,7 +239,11 @@ export const directionNames = {
   up: "Northbound",
 };
 
-export function directionFilterName(direction, terminals, anchor) {
+export function directionFilterName(
+  direction: Heading,
+  terminals: Iterable<string>,
+  anchor: string,
+) {
   const name = terminalSetNames[[...terminals].sort().join("+")];
   if (name) return name + " only";
   const heading = directionNames[direction];

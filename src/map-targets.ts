@@ -1,4 +1,4 @@
-import { columnSides, columns, layout } from "./data/map.js";
+import { columnSides, columns, layout } from "./data/map.ts";
 
 // Divide each row at the midpoints between dots so adjoining targets never
 // overlap.

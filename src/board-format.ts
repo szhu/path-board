@@ -1,6 +1,6 @@
-import { timeZone } from "./data/path.js";
+import { timeZone } from "./data/path.ts";
 
-const timeOptions = {
+const timeOptions: Intl.DateTimeFormatOptions = {
   hour: "numeric",
   minute: "2-digit",
   timeZone,
@@ -13,7 +13,7 @@ export const clockFormat = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 
-export function routeFill(color) {
+export function routeFill(color: string) {
   const parts = color.split(",");
   return parts.length === 1
     ? color

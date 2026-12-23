@@ -8,8 +8,8 @@ import {
   supplementDepartures,
   unzipTimetable,
   upcomingScheduled,
-} from "../src/schedule.js";
-import { lineCodeForColor } from "../src/stations.js";
+} from "../src/schedule.ts";
+import { lineCodeForColor } from "../src/stations.ts";
 
 const time = Date.parse("2026-12-12T04:55:00Z"); // 11:55pm Friday ET
 function row(target, min, line = "JSQ-33S") {

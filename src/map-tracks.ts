@@ -1,20 +1,22 @@
+import type { Point } from "./data/map.ts";
 import {
   columns,
   edgeLaneEnds,
   layout,
   mapColors,
   mapEdgePoints,
-} from "./data/map.js";
-import { lines, routeEdges } from "./stations.js";
+} from "./data/map.ts";
+import { required } from "./invariants.ts";
+import { lines, routeEdges } from "./stations.ts";
 
 function routeSegments() {
-  const segments = new Map();
+  const segments = new Map<string, string[]>();
   for (const [id, color] of mapColors) {
-    const route = lines.find((line) => line.scheduleId === id).stops;
+    const route = required(lines.find((line) => line.scheduleId === id)).stops;
     for (const edge of routeEdges(route)) {
       const key = edge.join("/");
       if (!segments.has(key)) segments.set(key, []);
-      segments.get(key).push(color);
+      required(segments.get(key)).push(color);
     }
   }
   return segments;
@@ -22,10 +24,14 @@ function routeSegments() {
 
 const segments = routeSegments();
 
-function lanePoints(points, startOffset, endOffset) {
+function lanePoints(
+  points: Point[],
+  startOffset: number,
+  endOffset: number,
+): Point[] {
   return points.map(([x, y], i) => {
-    const [ax, ay] = points[Math.max(i - 1, 0)],
-      [bx, by] = points[Math.min(i + 1, points.length - 1)];
+    const [ax, ay] = required(points[Math.max(i - 1, 0)]),
+      [bx, by] = required(points[Math.min(i + 1, points.length - 1)]);
     const length = Math.hypot(bx - ax, by - ay);
     const offset =
       startOffset + ((endOffset - startOffset) * i) / (points.length - 1);
@@ -36,8 +42,8 @@ function lanePoints(points, startOffset, endOffset) {
   });
 }
 
-export function mapTracks(width, height) {
-  const points = new Map(
+export function mapTracks(width: number, height: number) {
+  const points = new Map<string, Point>(
     layout.map(([code, row, side]) => [
       code,
       [(width * columns[side]) / 100, (height * (row + 0.5)) / 8],

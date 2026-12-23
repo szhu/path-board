@@ -22,12 +22,8 @@ test("the Worker and static build serve the same app and install assets", async 
   }
   assert(!files.has("worker.js"));
   assert(!files.has("icon.svg"));
-  for await (const file of glob("**/*.js", {
-    cwd: "src",
-    exclude: ["worker.js"],
-  })) {
-    assert(files.has(file.replaceAll("\\", "/")), file);
-  }
+  assert([...files].some((file) => /^assets\/.*\.js$/.test(file)));
+  assert([...files].every((file) => !file.endsWith(".ts")));
   const html = await readFile("dist/client/index.html", "utf8");
   for (const [, path] of html.matchAll(/(?:href|src)="\.\/([^"]+)"/g))
     assert(files.has(path), path);

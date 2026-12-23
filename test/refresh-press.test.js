@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindRefreshPress } from "../src/refresh-press.js";
+import { bindRefreshPress } from "../src/refresh-press.ts";
 
 function setup(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });

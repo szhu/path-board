@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { departureDirection } from "../src/stations.js";
+import { departureDirection } from "../src/stations.ts";
 
 // Preserve: We just want ones going towards the same cardinal direction.
 test("different terminals in the same direction from Christopher Street", () => {

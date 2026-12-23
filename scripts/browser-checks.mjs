@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { feeds } from "../src/data/feeds.js";
-import { proxyUrl } from "../src/proxy.js";
+import { feeds } from "../src/data/feeds.ts";
+import { proxyUrl } from "../src/proxy.ts";
 
 function proxy(url) {
   return proxyUrl(url, { mode: "same-origin" });

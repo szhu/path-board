@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { matchTrainRows } from "../src/train-rows.js";
+import { matchTrainRows } from "../src/train-rows.ts";
 
 function row(seconds, target = "WTC", color = "red") {
   return { arrivesAt: seconds * 1000, color, target };

@@ -28,7 +28,7 @@
       "env": {
         "browser": true
       },
-      "files": ["src/**/*.js"],
+      "files": ["src/**/*.js", "src/**/*.ts", "src/**/*.tsx"],
       "rules": {
         "no-restricted-globals": [
           "error",
@@ -93,9 +93,84 @@
       "rules": {
         "no-restricted-globals": "off"
       }
+    },
+    {
+      "files": ["src/**/*.ts", "src/**/*.tsx"],
+      "rules": {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            "message": "Use a named function declaration instead of const = function",
+            "selector": ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator[init.type=/^(ArrowFunctionExpression|FunctionExpression)$/]"
+          },
+          {
+            "message": "Don't destructure in callback parameters; use a named parameter instead",
+            "selector": "ArrowFunctionExpression > ObjectPattern, FunctionExpression > ObjectPattern"
+          },
+          {
+            "message": "Use message, index (or i), context, or event instead of msg, idx, ctx, or evt",
+            "selector": "VariableDeclarator > Identifier.id[name=/(msg|idx|ctx|evt)/i], :matches(FunctionDeclaration, FunctionExpression, ArrowFunctionExpression) > Identifier.params[name=/(msg|idx|ctx|evt)/i], :matches(FunctionDeclaration, FunctionExpression, ClassDeclaration, ClassExpression) > Identifier.id[name=/(msg|idx|ctx|evt)/i], :matches(ImportSpecifier, ImportDefaultSpecifier, ImportNamespaceSpecifier) > Identifier.local[name=/(msg|idx|ctx|evt)/i], ObjectPattern > Property > Identifier.value[name=/(msg|idx|ctx|evt)/i], ArrayPattern > Identifier.elements[name=/(msg|idx|ctx|evt)/i], AssignmentPattern > Identifier.left[name=/(msg|idx|ctx|evt)/i], RestElement > Identifier.argument[name=/(msg|idx|ctx|evt)/i], CatchClause > Identifier.param[name=/(msg|idx|ctx|evt)/i]"
+          },
+          {
+            "message": "Use array destructuring for regex capture groups",
+            "selector": "MemberExpression[object.name=/^(match|.*Match)$/][computed=true][property.type='Literal'][property.value>0], MemberExpression[object.callee.property.name=/^(exec|match)$/][computed=true][property.type=\"Literal\"][property.value>0]:not([object.callee.property.name=\"match\"][object.arguments.0.regex.flags=/g/])"
+          },
+          {
+            "message": "Relative module imports must include a file extension",
+            "selector": ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/^\\.{1,2}\\//]:not([source.value=/\\.[^/]+$/])"
+          },
+          {
+            "message": "Assign regex capture results to match or a name ending in Match, or destructure them directly",
+            "selector": "VariableDeclarator[init.callee.property.name=\"match\"]:not([init.arguments.0.regex.flags=/g/]) > Identifier.id:not([name=/^(match|.*Match)$/]), VariableDeclarator[init.callee.property.name=\"exec\"] > Identifier.id:not([name=/^(match|.*Match)$/]), VariableDeclarator[init.type=\"LogicalExpression\"][init.left.callee.property.name=\"match\"]:not([init.left.arguments.0.regex.flags=/g/]) > Identifier.id:not([name=/^(match|.*Match)$/]), VariableDeclarator[init.type=\"LogicalExpression\"][init.left.callee.property.name=\"exec\"] > Identifier.id:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.callee.property.name=\"match\"]:not([right.arguments.0.regex.flags=/g/]) > Identifier.left:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.callee.property.name=\"exec\"] > Identifier.left:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.type=\"LogicalExpression\"][right.left.callee.property.name=\"match\"]:not([right.left.arguments.0.regex.flags=/g/]) > Identifier.left:not([name=/^(match|.*Match)$/]), AssignmentExpression[right.type=\"LogicalExpression\"][right.left.callee.property.name=\"exec\"] > Identifier.left:not([name=/^(match|.*Match)$/]), ForOfStatement[right.callee.property.name=\"matchAll\"] > VariableDeclaration.left > VariableDeclarator > Identifier.id:not([name=/^(match|.*Match)$/])"
+          },
+          {
+            "message": "Use a named variable rather than destructuring alongside an inline object type",
+            "selector": "ObjectPattern[typeAnnotation.typeAnnotation.type='TSTypeLiteral']"
+          }
+        ],
+        "no-undef": "off",
+        "perfectionist/sort-interfaces": [
+          "error",
+          {
+            "order": "asc",
+            "partitionByNewLine": true,
+            "type": "natural"
+          }
+        ],
+        "perfectionist/sort-object-types": [
+          "error",
+          {
+            "order": "asc",
+            "partitionByNewLine": true,
+            "type": "natural"
+          }
+        ],
+        "typescript/no-floating-promises": [
+          "error",
+          {
+            "ignoreVoid": true
+          }
+        ],
+        "typescript/no-unnecessary-condition": [
+          "error",
+          {
+            "allowConstantLoopConditions": true
+          }
+        ],
+        "typescript/strict-boolean-expressions": [
+          "error",
+          {
+            "allowAny": true,
+            "allowNullableBoolean": true,
+            "allowNullableObject": true,
+            "allowNullableString": true
+          }
+        ],
+        "typescript/switch-exhaustiveness-check": "error"
+      }
     }
   ],
-  "plugins": [],
+  "plugins": ["typescript"],
   "rules": {
     "@stylistic/padding-line-between-statements": [
       "error",

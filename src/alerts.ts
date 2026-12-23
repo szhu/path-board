@@ -1,10 +1,42 @@
-import { alertStationAliases } from "./data/path.js";
-import { lines, stationEntries } from "./stations.js";
+import { required } from "./invariants.ts";
 
-function text(value) {
+interface RawAlert {
+  ebid?: unknown;
+  messageid?: unknown;
+  sentdate2?: unknown;
+  SentMessage?: unknown;
+  state?: unknown;
+  Subject?: unknown;
+  TemplateName?: unknown;
+}
+
+export type AlertLevel = "warn" | "info";
+
+export interface AlertUpdate {
+  message: string;
+  state: unknown;
+  subject: string;
+  template: string;
+  timestamp: number;
+}
+
+export interface AlertEvent {
+  id: string;
+  level: AlertLevel;
+  lineCodes: string[];
+  relatedLines: string[];
+  state: unknown;
+  stationCodes: string[];
+  updates: AlertUpdate[];
+}
+
+import { alertStationAliases } from "./data/path.ts";
+import { lines, stationEntries } from "./stations.ts";
+
+function text(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
-function identifier(value) {
+function identifier(value: unknown) {
   return typeof value === "number" && Number.isFinite(value)
     ? String(value)
     : text(value);
@@ -12,9 +44,9 @@ function identifier(value) {
 
 // PATH provides the event ID and lifecycle state directly; no text-based
 // inference is used to decide whether an event has been resolved.
-export function groupAlerts(rows) {
+export function groupAlerts(rows: (RawAlert | null)[]): AlertEvent[] {
   if (!Array.isArray(rows)) throw Error("Invalid alerts feed");
-  const groups = new Map();
+  const groups = new Map<string, AlertUpdate[]>();
   for (const [index, row] of rows.entries()) {
     const message = text(row?.SentMessage);
     const subject = text(row?.Subject);
@@ -49,15 +81,17 @@ export function groupAlerts(rows) {
       timestamp,
     };
     if (!groups.has(id)) groups.set(id, []);
-    groups.get(id).push(update);
+    required(groups.get(id)).push(update);
   }
+
   if (rows.length && !groups.size) throw Error("No usable alerts");
+
   return [...groups]
     .map(([id, updates]) => {
       updates.sort((a, b) => b.timestamp - a.timestamp);
-      const latest = updates[0];
+      const latest = required(updates[0]);
       const state = latest.state;
-      const level = state === "Open" ? "warn" : "info";
+      const level: AlertLevel = state === "Open" ? "warn" : "info";
       // The newest update with a detectable scope supplies the event's badges.
       const scope = updates
         .map(alertScope)
@@ -66,22 +100,30 @@ export function groupAlerts(rows) {
         ) ?? { lineCodes: [], relatedLines: [], stationCodes: [] };
       return { id, level, state, updates, ...scope };
     })
-    .sort((a, b) => b.updates[0].timestamp - a.updates[0].timestamp);
+    .sort(
+      (a, b) =>
+        required(b.updates[0]).timestamp - required(a.updates[0]).timestamp,
+    );
 }
 
-export function alertMessageText(message, formattedTime) {
+export function alertMessageText(
+  message: string,
+  formattedTime: string | undefined,
+) {
   if (!formattedTime) return message;
   const [prefix, prefixTime] =
     /^(\d{1,2}:\d{2}\s+[AP]M):\s*/i.exec(message) ?? [];
-  if (!prefix) return message;
-  const normalizeTime = (time) =>
+  if (!prefix || !prefixTime) return message;
+  const normalizeTime = (time: string) =>
     time.replace(/^0/, "").replace(/\s+/g, " ").toUpperCase();
   return normalizeTime(prefixTime) === normalizeTime(formattedTime)
     ? message.slice(prefix.length)
     : message;
 }
 
-export function alertMessageParts(message) {
+export function alertMessageParts(
+  message: string,
+): { href?: string; text: string }[] {
   const parts = [];
   let offset = 0;
   for (const match of message.matchAll(/\bhttps?:\/\/[^\s<>"']+/gi)) {
@@ -108,7 +150,7 @@ export function alertMessageParts(message) {
   return parts;
 }
 
-export function alertTitle(events) {
+export function alertTitle(events: AlertEvent[]) {
   const count = events.length;
   return (count || "No") + " service alert" + (count === 1 ? "" : "s");
 }
@@ -129,7 +171,7 @@ const linePattern = new RegExp(
   "g",
 );
 
-function mentionedLines(message) {
+function mentionedLines(message: string) {
   const codes = (message.toUpperCase().match(linePattern) ?? []).map((code) =>
     code
       .replace(/[–—]/g, "-")
@@ -147,18 +189,21 @@ function mentionedLines(message) {
   );
 }
 
-const stationPatterns = stationEntries.map(([code, name]) => {
-  const label = name
-    .replace(/^(\d+)(?:st|nd|rd|th)\b/i, "$1(?:st|nd|rd|th)?")
-    .replace(/\bStreet$/i, "St(?:reet)?\\.?");
-  // Names and abbreviations are derived from the shared station definitions.
-  return [
-    code,
-    new RegExp("\\b(?:" + label + ")\\b(?![\\s-]*bound\\b)", "gi"),
-    new RegExp("\\b" + code + "\\b(?![\\s-]*[Bb]ound\\b)", "g"),
-  ];
-});
-function mentionedStations(text) {
+const stationPatterns = stationEntries.map(
+  ([code, name]): [string, RegExp, RegExp] => {
+    const label = name
+      .replace(/^(\d+)(?:st|nd|rd|th)\b/i, "$1(?:st|nd|rd|th)?")
+      .replace(/\bStreet$/i, "St(?:reet)?\\.?");
+    // Names and abbreviations are derived from the shared station definitions.
+    return [
+      code,
+      new RegExp("\\b(?:" + label + ")\\b(?![\\s-]*bound\\b)", "gi"),
+      new RegExp("\\b" + code + "\\b(?![\\s-]*[Bb]ound\\b)", "g"),
+    ];
+  },
+);
+
+function mentionedStations(text: string) {
   return stationPatterns
     .filter(([, name, code]) =>
       [name, code].some((pattern) => {
@@ -169,7 +214,7 @@ function mentionedStations(text) {
     .map(([code]) => code);
 }
 
-function alertScope(update) {
+function alertScope(update: AlertUpdate) {
   const mentioned = mentionedLines(update.message + " " + update.subject);
   if (mentioned.length)
     return {
@@ -193,10 +238,14 @@ function alertScope(update) {
   return { lineCodes: [], relatedLines, stationCodes };
 }
 
-export function alertTargets(events) {
-  const lines = new Map(),
-    stations = new Map();
-  function add(targets, codes, level) {
+export function alertTargets(events: AlertEvent[]) {
+  const lines = new Map<string, AlertLevel>(),
+    stations = new Map<string, AlertLevel>();
+  function add(
+    targets: Map<string, AlertLevel>,
+    codes: string[],
+    level: AlertLevel,
+  ) {
     for (const code of codes) {
       if (targets.get(code) !== "warn") targets.set(code, level);
     }
@@ -208,10 +257,13 @@ export function alertTargets(events) {
   return { lines, stations };
 }
 
-export function lineAlertLevel(code, alerts) {
+export function lineAlertLevel(
+  code: string | undefined,
+  alerts: Map<string, AlertLevel>,
+): AlertLevel | undefined {
   const line = lines.find((line) => line.code === code);
   const levels = [
-    alerts.get(code),
+    code === undefined ? undefined : alerts.get(code),
     ...lines
       .filter((component) => line?.components?.includes(component.scheduleId))
       .map((component) => alerts.get(component.code)),

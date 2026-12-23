@@ -1,8 +1,39 @@
-import { constants } from "./constants.js";
-import { departedExpiry, predictionExpiry } from "./countdown.js";
-import { gtfsStations, timeZone } from "./data/path.js";
-import { lines, stationNames } from "./stations.js";
-import { compareDepartures } from "./train-rows.js";
+import type {
+  Departure,
+  DepartureStations,
+  ScheduledDeparture,
+} from "./departure-types.ts";
+import { finite, required } from "./invariants.ts";
+
+type CsvRow = Record<string, string | undefined>;
+type Tables = Record<string, CsvRow[] | undefined>;
+interface TimetableRow {
+  color: string;
+  line: string;
+  name: string;
+  offset: number;
+  sequence: string | undefined;
+  service: string | undefined;
+  target: string;
+  trip: string | undefined;
+}
+
+export interface Timetable {
+  calendars: Map<string | undefined, CsvRow>;
+  departures: Map<string, TimetableRow[]>;
+  exceptions: Map<string, string | undefined>;
+}
+
+interface ServiceDate {
+  key: string;
+  start: number;
+  weekday: string;
+}
+import { constants } from "./constants.ts";
+import { departedExpiry, predictionExpiry } from "./countdown.ts";
+import { gtfsStations, timeZone } from "./data/path.ts";
+import { lines, stationNames } from "./stations.ts";
+import { compareDepartures } from "./train-rows.ts";
 
 // Read only the timetable tables we use. GTFS is a standard ZIP archive.
 const tablesNeeded = new Set([
@@ -14,7 +45,7 @@ const tablesNeeded = new Set([
   "routes",
 ]);
 
-export async function unzipTimetable(buffer) {
+export async function unzipTimetable(buffer: ArrayBuffer) {
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
   const decoder = new TextDecoder();
@@ -28,7 +59,7 @@ export async function unzipTimetable(buffer) {
     throw Error("Invalid timetable ZIP");
   const count = view.getUint16(end + 10, true);
   let pos = view.getUint32(end + 16, true);
-  const tables = {};
+  const tables: Tables = {};
   for (let i = 0; i < count; i++) {
     if (view.getUint32(pos, true) !== 0x02014b50)
       throw Error("Invalid ZIP directory");
@@ -42,9 +73,9 @@ export async function unzipTimetable(buffer) {
       .decode(bytes.subarray(pos + 46, pos + 46 + nameLen))
       .split("/")
       .at(-1)
-      .replace(/\.txt$/, "");
+      ?.replace(/\.txt$/, "");
     pos += 46 + nameLen + extraLen + commentLen;
-    if (!tablesNeeded.has(name)) continue;
+    if (!name || !tablesNeeded.has(name)) continue;
     if (view.getUint32(offset, true) !== 0x04034b50)
       throw Error("Invalid ZIP entry");
     const start =
@@ -69,14 +100,14 @@ export async function unzipTimetable(buffer) {
   return tables;
 }
 
-export function parseCSV(text) {
-  const rows = [];
-  let row = [],
+export function parseCSV(text: string): CsvRow[] {
+  const rows: string[][] = [];
+  let row: string[] = [],
     field = "",
     quoted = false;
   text = text.replace(/^\uFEFF/, "");
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
+    const ch = required(text[i]);
     if (quoted) {
       if (ch === '"' && text[i + 1] === '"') {
         field += '"';
@@ -94,15 +125,19 @@ export function parseCSV(text) {
       field = "";
     } else if (ch !== "\r") field += ch;
   }
+
   if (field || row.length) {
     row.push(field);
     rows.push(row);
   }
+
   const header = rows.shift();
   return header
     ? rows
         .filter((r) => r.length === header.length)
-        .map((r) => Object.fromEntries(header.map((key, i) => [key, r[i]])))
+        .map((r) =>
+          Object.fromEntries(header.map((key, i) => [key, required(r[i])])),
+        )
     : [];
 }
 
@@ -121,99 +156,115 @@ const lineByScheduleName = new Map(
   lines.map((line) => [line.scheduleName, line]),
 );
 
-function unambiguousMatch(...candidates) {
+function unambiguousMatch<T>(...candidates: (T | undefined)[]) {
   const matches = new Set(
     candidates.filter((candidate) => candidate !== undefined),
   );
   if (matches.size === 1) return matches.values().next().value;
 }
 
-function serviceTime(string) {
+function serviceTime(string: string | undefined) {
   const [, hours, minutes, seconds] =
     /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(string ?? "") ?? [];
-  return (+hours * 3600 + +minutes * 60 + +seconds) * 1000;
+  return (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000;
 }
 
-export function prepareTimetable(tables) {
+export function prepareTimetable(tables: Tables): Timetable {
   if (
-    !tables.stops?.length ||
-    !tables.trips?.length ||
-    !tables.stop_times?.length ||
-    (!tables.calendar?.length && !tables.calendar_dates?.length)
+    !tables["stops"] ||
+    tables["stops"].length === 0 ||
+    !tables["trips"] ||
+    tables["trips"].length === 0 ||
+    !tables["stop_times"] ||
+    tables["stop_times"].length === 0 ||
+    ((tables["calendar"]?.length ?? 0) === 0 &&
+      (tables["calendar_dates"]?.length ?? 0) === 0)
   )
     throw Error("Incomplete PATH timetable");
-  const stops = new Map(tables.stops.map((stop) => [stop.stop_id, stop]));
-  const codeForStop = (id) => {
+
+  const stops = new Map(tables["stops"].map((stop) => [stop["stop_id"], stop]));
+  const codeForStop = (id: string | undefined) => {
     const stop = stops.get(id);
-    const parentId = stop?.parent_station;
+    const parentId = stop?.["parent_station"];
     return unambiguousMatch(
-      stationByStopId.get(id),
-      stationByStopName.get(stop?.stop_name),
-      stationByStopId.get(parentId),
-      stationByStopName.get(stops.get(parentId)?.stop_name),
+      id === undefined ? undefined : stationByStopId.get(id),
+      stationByStopName.get(stop?.["stop_name"] ?? ""),
+      stationByStopId.get(parentId ?? ""),
+      stationByStopName.get(stops.get(parentId)?.["stop_name"] ?? ""),
     );
   };
+
   const routeNames = new Map(
-    (tables.routes ?? []).map((route) => [
-      route.route_id,
-      route.route_short_name,
+    (tables["routes"] ?? []).map((route) => [
+      route["route_id"],
+      route["route_short_name"],
     ]),
   );
-  const lineForRoute = (id) =>
+  const lineForRoute = (id: string | undefined) =>
     unambiguousMatch(
-      lineByScheduleId.get(id),
-      lineByScheduleName.get(routeNames.get(id)),
+      lineByScheduleId.get(id ?? ""),
+      lineByScheduleName.get(routeNames.get(id) ?? ""),
     );
-  const trips = new Map(
-    tables.trips.map((trip) => [trip.trip_id, { ...trip, times: [] }]),
+
+  const trips = new Map<
+    string | undefined,
+    { record: CsvRow; times: CsvRow[] }
+  >(
+    tables["trips"].map((trip) => [
+      trip["trip_id"],
+      { record: trip, times: [] },
+    ]),
   );
-  for (const time of tables.stop_times)
-    trips.get(time.trip_id)?.times.push(time);
-  const departures = new Map(
+  for (const time of tables["stop_times"])
+    trips.get(time["trip_id"])?.times.push(time);
+
+  const departures = new Map<string, TimetableRow[]>(
     Object.keys(stationNames).map((code) => [code, []]),
   );
   for (const trip of trips.values()) {
-    const line = lineForRoute(trip.route_id);
+    const line = lineForRoute(trip.record["route_id"]);
     if (!line) continue;
     trip.times.sort(
-      (a, b) => Number(a.stop_sequence) - Number(b.stop_sequence),
+      (a, b) => Number(a["stop_sequence"]) - Number(b["stop_sequence"]),
     );
-    const target = codeForStop(trip.times.at(-1)?.stop_id);
+    const target = codeForStop(trip.times.at(-1)?.["stop_id"]);
     if (!target) continue;
     for (const time of trip.times.slice(0, -1)) {
-      const code = codeForStop(time.stop_id),
-        offset = serviceTime(time.departure_time);
+      const code = codeForStop(time["stop_id"]),
+        offset = serviceTime(time["departure_time"]);
       if (
         !code ||
         code === target ||
         !Number.isFinite(offset) ||
-        time.pickup_type === "1"
+        time["pickup_type"] === "1"
       )
         continue;
       const name =
         stationNames[target] +
         (line.via ? " via " + stationNames[line.via] : "");
-      departures.get(code).push({
+      required(departures.get(code)).push({
         color: line.color,
         line: line.code,
         name,
         offset,
-        sequence: time.stop_sequence,
-        service: trip.service_id,
+        sequence: time["stop_sequence"],
+        service: trip.record["service_id"],
         target,
-        trip: trip.trip_id,
+        trip: trip.record["trip_id"],
       });
     }
   }
+
   if (![...departures.values()].some((rows) => rows.length))
     throw Error("Unrecognized PATH timetable");
+
   const calendars = new Map(
-    (tables.calendar ?? []).map((row) => [row.service_id, row]),
+    (tables["calendar"] ?? []).map((row) => [row["service_id"], row]),
   );
   const exceptions = new Map(
-    (tables.calendar_dates ?? []).map((row) => [
-      row.service_id + "/" + row.date,
-      row.exception_type,
+    (tables["calendar_dates"] ?? []).map((row) => [
+      row["service_id"] + "/" + row["date"],
+      row["exception_type"],
     ]),
   );
   return { calendars, departures, exceptions };
@@ -239,11 +290,16 @@ const weekdays = [
   "friday",
   "saturday",
 ];
-function serviceDates(now) {
+
+function serviceDates(now: number) {
   const parts = Object.fromEntries(
     dayFormat.formatToParts(now).map((p) => [p.type, p.value]),
   );
-  const today = Date.UTC(+parts.year, +parts.month - 1, +parts.day);
+  const today = Date.UTC(
+    Number(parts["year"]),
+    Number(parts["month"]) - 1,
+    Number(parts["day"]),
+  );
   return [-1, 0, 1].map((delta) => {
     const date = new Date(today + delta * 86400000);
     const key = date.toISOString().slice(0, 10).replaceAll("-", "");
@@ -256,31 +312,44 @@ function serviceDates(now) {
     // GTFS time is measured from local noon minus twelve hours, including DST
     // transitions.
     const minutes = sign
-      ? (sign === "-" ? -1 : 1) * (+offsetHours * 60 + +offsetMinutes)
+      ? (sign === "-" ? -1 : 1) *
+        (Number(offsetHours) * 60 + Number(offsetMinutes))
       : 0;
     return {
       key,
       start: +date - minutes * 60000,
-      weekday: weekdays[date.getUTCDay()],
+      weekday: required(weekdays[date.getUTCDay()]),
     };
   });
 }
-function active(timetable, service, date) {
+
+function active(
+  timetable: Timetable,
+  service: string | undefined,
+  date: ServiceDate,
+) {
   const exception = timetable.exceptions.get(service + "/" + date.key);
   if (exception) return exception === "1";
   const cal = timetable.calendars.get(service);
   return (
     !!cal &&
-    cal.start_date <= date.key &&
-    date.key <= cal.end_date &&
+    cal["start_date"] !== undefined &&
+    cal["start_date"] <= date.key &&
+    cal["end_date"] !== undefined &&
+    date.key <= cal["end_date"] &&
     cal[date.weekday] === "1"
   );
 }
 
-export function upcomingScheduled(timetable, station, now, from = now) {
+export function upcomingScheduled(
+  timetable: Timetable | undefined,
+  station: string,
+  now: number,
+  from = now,
+): ScheduledDeparture[] {
   if (!timetable) return [];
   const rows = timetable.departures.get(station) ?? [];
-  const out = [];
+  const out: ScheduledDeparture[] = [];
   for (const date of serviceDates(now))
     for (const row of rows) {
       const arrivesAt = date.start + row.offset;
@@ -298,14 +367,17 @@ export function upcomingScheduled(timetable, station, now, from = now) {
   return out.sort((a, b) => a.arrivesAt - b.arrivesAt);
 }
 
-function matchScheduledDepartures(live, scheduled) {
+function matchScheduledDepartures(
+  live: Departure[],
+  scheduled: ScheduledDeparture[],
+) {
   // A prediction belongs to its nearest compatible scheduled trip, within the
   // cap. The midpoint between two trips separates their matching windows.
-  const matched = new Set();
-  const matches = new Map();
+  const matched = new Set<ScheduledDeparture>();
+  const matches = new Map<Departure, ScheduledDeparture>();
   for (const train of live) {
-    if (!train.line || !Number.isFinite(train.arrivesAt)) continue;
-    let nearest;
+    if (!train.line || !finite(train.arrivesAt)) continue;
+    let nearest: ScheduledDeparture | undefined;
     let distance = Infinity;
     for (const candidate of scheduled) {
       if (train.target !== candidate.target || train.line !== candidate.line)
@@ -314,6 +386,7 @@ function matchScheduledDepartures(live, scheduled) {
       if (
         difference < distance ||
         (difference === distance &&
+          nearest !== undefined &&
           matched.has(nearest) &&
           !matched.has(candidate))
       ) {
@@ -321,7 +394,8 @@ function matchScheduledDepartures(live, scheduled) {
         distance = difference;
       }
     }
-    if (distance <= constants.scheduleMatchMs) {
+
+    if (nearest && distance <= constants.scheduleMatchMs) {
       matched.add(nearest);
       matches.set(train, nearest);
     }
@@ -330,19 +404,23 @@ function matchScheduledDepartures(live, scheduled) {
   return matches;
 }
 
-function corroborationExpiry(train) {
+function corroborationExpiry(train: Departure) {
   return Math.min(departedExpiry(train), predictionExpiry(train));
 }
 
 // Preserve: The simplest way is per line: did any upcoming or recent train on
 // this line get matched to the timetable?
-export function corroboratedLines(stations, timetable, now) {
-  const healthyUntil = new Map();
+export function corroboratedLines(
+  stations: DepartureStations | undefined,
+  timetable: Timetable | undefined,
+  now: number,
+) {
+  const healthyUntil = new Map<string, number>();
   if (!timetable) return healthyUntil;
   for (const [code, station] of Object.entries(stations ?? {})) {
-    const live = station.departures.filter(
+    const live = (station?.departures ?? []).filter(
       (train) =>
-        train.line &&
+        Boolean(train.line) &&
         Number.isFinite(train.updatedAt) &&
         now < corroborationExpiry(train),
     );
@@ -375,9 +453,9 @@ export function corroboratedLines(stations, timetable, now) {
 // Preserve: Bring in scheduled departures when they differ meaningfully from
 // the live ones. Fill up until 4 per station.
 export function supplementDepartures(
-  live,
-  scheduled,
-  now,
+  live: Departure[],
+  scheduled: ScheduledDeparture[],
+  now: number,
   limit = constants.scheduledRowMinimum,
 ) {
   const visible = live.filter((train) => now < departedExpiry(train));

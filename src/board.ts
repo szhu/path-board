@@ -1,30 +1,49 @@
+import type { AlertEvent, AlertLevel, AlertUpdate } from "./alerts.ts";
+import type { TrainRow } from "./board-model.ts";
+import type { Heading } from "./data/path.ts";
+import type {
+  Departure,
+  DepartureFeed,
+  KeyedDeparture,
+} from "./departure-types.ts";
+import type { Timetable } from "./schedule.ts";
+import type { DirectedService } from "./stations.ts";
+import { required } from "./invariants.ts";
+
+type Board = ReturnType<typeof setupBoard> & {
+  departures?: KeyedDeparture[];
+  mergedSignature?: string;
+  signature?: string;
+  station?: string;
+};
+type RowAlert = NonNullable<TrainRow["alert"]>;
 import {
   alertMessageParts,
   alertMessageText,
   alertTargets,
   alertTitle,
   groupAlerts,
-} from "./alerts.js";
-import { clockFormat, routeFill, timeFormat } from "./board-format.js";
-import { projectBoard } from "./board-model.js";
-import { animateTrainRows, rowMotion } from "./board-motion.js";
-import { constants } from "./constants.js";
-import { feeds } from "./data/feeds.js";
-import { parseDepartures } from "./departures.js";
+} from "./alerts.ts";
+import { clockFormat, routeFill, timeFormat } from "./board-format.ts";
+import { projectBoard } from "./board-model.ts";
+import { animateTrainRows, rowMotion } from "./board-motion.ts";
+import { constants } from "./constants.ts";
+import { feeds } from "./data/feeds.ts";
+import { parseDepartures } from "./departures.ts";
 import {
   beginFeedRequest,
   departureRefreshDelay,
   waitForInitialData,
-} from "./feeds.js";
-import { bindPageScroll } from "./page-scroll.js";
-import { fetchViaProxy } from "./proxy.js";
-import { bindRefreshPress } from "./refresh-press.js";
+} from "./feeds.ts";
+import { bindPageScroll } from "./page-scroll.ts";
+import { fetchViaProxy } from "./proxy.ts";
+import { bindRefreshPress } from "./refresh-press.ts";
 import {
   corroboratedLines,
   prepareTimetable,
   unzipTimetable,
-} from "./schedule.js";
-import { setupStationMap } from "./station-map.js";
+} from "./schedule.ts";
+import { setupStationMap } from "./station-map.ts";
 import {
   departureDirection,
   directionFilterDiffers,
@@ -36,8 +55,8 @@ import {
   setRangeLabel,
   stationNames,
   validStationPath,
-} from "./stations.js";
-import { predictionDisclaimer, rowOrderChanged } from "./train-rows.js";
+} from "./stations.ts";
+import { predictionDisclaimer, rowOrderChanged } from "./train-rows.ts";
 
 document.documentElement.style.setProperty(
   "--board-animation-duration",
@@ -55,44 +74,68 @@ document.documentElement.style.setProperty(
 );
 
 const storage = window.pathStorage;
-const mapTrigger = document.querySelector("#primary");
-const mapDialog = document.querySelector("#station-map");
-const primaryName = document.querySelector("#primary-name");
-const template = document.querySelector("#station-board");
-const filterBar = document.querySelector("#destination-filter");
-const filterSlot = filterBar.parentElement;
-const filterLabel = document.querySelector("#destination-filter-label");
-const switchDestinationMode = document.querySelector(
-  "#switch-destination-mode",
+const mapTrigger = required(
+  document.querySelector<HTMLButtonElement>("#primary"),
 );
-const clearDestination = document.querySelector("#clear-destination");
+const mapDialog = required(
+  document.querySelector<HTMLDialogElement>("#station-map"),
+);
+const primaryName = required(
+  document.querySelector<HTMLElement>("#primary-name"),
+);
+const template = required(
+  document.querySelector<HTMLTemplateElement>("#station-board"),
+);
+const filterBar = required(
+  document.querySelector<HTMLElement>("#destination-filter"),
+);
+const filterSlot = required(filterBar.parentElement);
+const filterLabel = required(
+  document.querySelector<HTMLElement>("#destination-filter-label"),
+);
+const switchDestinationMode = required(
+  document.querySelector<HTMLButtonElement>("#switch-destination-mode"),
+);
+const clearDestination = required(
+  document.querySelector<HTMLButtonElement>("#clear-destination"),
+);
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const directionIcon = document.querySelector("#route-direction-icon");
-const cautionIcon = document.querySelector("#route-caution-icon");
-const infoIcon = document.querySelector("#route-info-icon");
-function alertIcon(level) {
+const directionIcon = required(
+  document.querySelector<HTMLTemplateElement>("#route-direction-icon"),
+);
+const cautionIcon = required(
+  document.querySelector<HTMLTemplateElement>("#route-caution-icon"),
+);
+const infoIcon = required(
+  document.querySelector<HTMLTemplateElement>("#route-info-icon"),
+);
+function alertIcon(level: AlertLevel) {
   return (level === "warn" ? cautionIcon : infoIcon).content.cloneNode(true);
 }
-const refresh = document.querySelector(".refresh");
-const clock = document.querySelector("#clock");
-const predictionNote = document.querySelector("#prediction-note");
-const status = document.querySelector("#feed-status");
-const boardContainer = document.querySelector(".station-boards");
-const boards = new Map();
-let data;
-let timetable;
+const refresh = required(document.querySelector<HTMLButtonElement>(".refresh"));
+const clock = required(document.querySelector<HTMLTimeElement>("#clock"));
+const predictionNote = required(
+  document.querySelector<HTMLElement>("#prediction-note"),
+);
+const status = required(document.querySelector<HTMLElement>("#feed-status"));
+const boardContainer = required(
+  document.querySelector<HTMLElement>(".station-boards"),
+);
+const boards = new Map<string, Board>();
+let data: DepartureFeed | undefined;
+let timetable: Timetable | undefined;
 let scheduleCheckedAt = 0;
-let alertLines = new Map();
-let alertStations = new Map();
+let alertLines = new Map<string, AlertLevel>();
+let alertStations = new Map<string, AlertLevel>();
 let failed = false;
 let reloading = false;
 let timeOffset = 0;
-let selection = [];
+let selection: string[] = [];
 let destinationFilter = "";
-let filterHeading = "";
+let filterHeading: Heading | "" = "";
 let filterStation = "";
-let filterServices = [];
-let filterMode = "terminal";
+let filterServices: DirectedService[] = [];
+let filterMode: "terminal" | "direction" = "terminal";
 
 function hasDirectionAlternative() {
   return directionFilterDiffers(filterServices, destinationFilter, selection);
@@ -104,7 +147,7 @@ function filtersByDirection() {
 
 // Preserve: Tap a terminal stop to filter for it across all shown boards.
 function matchesFilter(
-  train,
+  train: Departure,
   terminal = destinationFilter,
   services = filtersByDirection() ? filterServices : null,
 ) {
@@ -113,11 +156,11 @@ function matchesFilter(
     : train.target === terminal;
 }
 
-let boardTransition;
+let boardTransition: ViewTransition | undefined;
 
-function animateBoardChange(update) {
+function animateBoardChange(update: () => void) {
   if (
-    document.startViewTransition &&
+    Reflect.has(document, "startViewTransition") &&
     !reducedMotion.matches &&
     getComputedStyle(mapDialog).display === "none"
   ) {
@@ -126,18 +169,25 @@ function animateBoardChange(update) {
     const clear = () => {
       if (boardTransition === transition) boardTransition = undefined;
     };
-    transition.finished.then(clear, clear);
+    void transition.finished.then(clear, clear);
   } else update();
 }
 
-function setDestinationFilter(code, direction = "", anchor = "", save = false) {
-  destinationFilter = Object.hasOwn(stationNames, code) ? code : "";
+function setDestinationFilter(
+  code: string | null | undefined,
+  direction: string | null | undefined = "",
+  anchor: string | null | undefined = "",
+  save = false,
+) {
+  destinationFilter = code && Object.hasOwn(stationNames, code) ? code : "";
   filterHeading =
-    destinationFilter && Object.hasOwn(directionNames, direction)
-      ? direction
+    destinationFilter && direction && Object.hasOwn(directionNames, direction)
+      ? (direction as Heading)
       : "";
   filterStation =
-    destinationFilter && Object.hasOwn(stationNames, anchor) ? anchor : "";
+    destinationFilter && anchor && Object.hasOwn(stationNames, anchor)
+      ? anchor
+      : "";
   // Preserve: The filter is basically for line + direction. One is no longer
   // always a subset of the other.
   filterServices = servicesInDirection(filterStation, filterHeading);
@@ -146,7 +196,7 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
   filterLabel.textContent = destinationFilter
     ? byDirection
       ? directionFilterName(
-          filterHeading,
+          filterHeading as Heading,
           new Set(filterServices.map((service) => service.target)),
           selection.length > 1 ? filterStation : "",
         )
@@ -157,6 +207,7 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
     "aria-label",
     byDirection ? "Filter by terminal" : "Filter by direction",
   );
+
   if (save) {
     const url = new URL(window.location.href);
     if (destinationFilter)
@@ -191,7 +242,12 @@ function setDestinationFilter(code, direction = "", anchor = "", save = false) {
 // Preserve: Instead of flashing the entire set of charts when toggling the
 // filter, just animate the lines. Animate the boards moving down to accommodate
 // the filter UI.
-function applyDestinationFilter(code, direction, anchor, mode = filterMode) {
+function applyDestinationFilter(
+  code: string | null,
+  direction: string | undefined,
+  anchor: string,
+  mode = filterMode,
+) {
   const previousTerminal = destinationFilter;
   const previousServices = filtersByDirection() ? filterServices : null;
   const oldHeight = filterSlot.getBoundingClientRect().height;
@@ -215,13 +271,18 @@ function applyDestinationFilter(code, direction, anchor, mode = filterMode) {
   }
 }
 
-function changeDestination(code, direction, anchor, fromKeyboard) {
+function changeDestination(
+  code: string | null,
+  direction: string | undefined,
+  anchor: string,
+  fromKeyboard: boolean,
+) {
   const previous = destinationFilter;
   applyDestinationFilter(code, direction, anchor);
   if (fromKeyboard) {
     const focus = destinationFilter
       ? clearDestination
-      : (document.querySelector(
+      : (document.querySelector<HTMLElement>(
           '.destination[data-target="' + CSS.escape(previous) + '"]',
         ) ?? mapTrigger);
     focus.focus({ preventScroll: true });
@@ -236,33 +297,42 @@ switchDestinationMode.addEventListener("click", () => {
   applyDestinationFilter(destinationFilter, filterHeading, filterStation, mode);
 });
 
-function element(tag, className, text) {
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 }
 
-function setupBoard(code) {
+function setupBoard(code: string) {
   const mount = element("div", "station-board");
   mount.style.viewTransitionName = "station-" + code;
   mount.append(template.content.cloneNode(true));
-  const title = mount.querySelector("h2");
+  const title = required(mount.querySelector("h2"));
   title.id = "board-" + code + "-title";
-  mount.querySelector("section").setAttribute("aria-labelledby", title.id);
-  const stationBadge = mount.querySelector(".station-alert");
+  required(mount.querySelector("section")).setAttribute(
+    "aria-labelledby",
+    title.id,
+  );
+  const stationBadge = required(
+    mount.querySelector<HTMLButtonElement>(".station-alert"),
+  );
   stationBadge.setAttribute(
     "aria-label",
     "Show service alerts for " + stationNames[code],
   );
   stationBadge.addEventListener("click", revealAlerts);
   return {
-    empty: mount.querySelector(".empty"),
-    list: mount.querySelector(".departures"),
+    empty: required(mount.querySelector<HTMLElement>(".empty")),
+    list: required(mount.querySelector<HTMLElement>(".departures")),
     mount,
     stationBadge,
     title,
-    unit: title.closest(".unit"),
+    unit: required(title.closest<HTMLElement>(".unit")),
   };
 }
 
@@ -271,7 +341,7 @@ const stationMap = setupStationMap({
     animateBoardChange(() => setSelection(range, true));
   },
   onNeighbor(code) {
-    const first = selection[0];
+    const first = required(selection[0]);
     animateBoardChange(() =>
       setSelection(
         selection.length === 2 && selection[1] === code
@@ -285,6 +355,7 @@ const stationMap = setupStationMap({
     animateBoardChange(() => setSelection([code], true));
   },
 });
+
 mapTrigger.addEventListener("click", openStationMap);
 document.addEventListener(
   "pointerdown",
@@ -296,6 +367,7 @@ document.addEventListener(
   },
   { capture: true },
 );
+
 document.addEventListener(
   "keydown",
   () => {
@@ -304,7 +376,7 @@ document.addEventListener(
   { capture: true },
 );
 
-function setSelection(codes, save = false) {
+function setSelection(codes: string[], save = false) {
   if (!validStationPath(codes)) return;
   const sameStations =
     selection.length === codes.length &&
@@ -314,6 +386,7 @@ function setSelection(codes, save = false) {
   const clearFilter = save && !sameStations;
   if (clearFilter) setDestinationFilter("");
   selection = codes;
+
   for (const [code, board] of boards) {
     if (!selection.includes(code)) {
       board.mount.remove();
@@ -322,13 +395,14 @@ function setSelection(codes, save = false) {
   }
   for (const code of selection) {
     if (!boards.has(code)) boards.set(code, setupBoard(code));
-    boardContainer.append(boards.get(code).mount);
+    boardContainer.append(required(boards.get(code)).mount);
   }
   setRangeLabel(primaryName, selection);
   stationMap.update(selection);
+
   if (save) {
     const url = new URL(window.location.href);
-    url.searchParams.set("station", selection[0]);
+    url.searchParams.set("station", required(selection[0]));
     if (selection.length > 1) url.searchParams.set("path", selection.join(","));
     else url.searchParams.delete("path");
     if (clearFilter)
@@ -336,7 +410,7 @@ function setSelection(codes, save = false) {
         url.searchParams.delete(key);
     window.history.replaceState(null, "", url);
     try {
-      storage.setItem("path-station-view", selection[0]);
+      storage.setItem("path-station-view", required(selection[0]));
       storage.setItem("path-station-path", selection.join(","));
       if (clearFilter) {
         storage.removeItem("path-destination-filter");
@@ -369,7 +443,7 @@ function restoreSelection() {
   } catch {
     // Start from the URL when storage is unavailable.
   }
-  const linkedStation = Object.hasOwn(stationNames, linked);
+  const linkedStation = linked !== null && Object.hasOwn(stationNames, linked);
   const linkedFilter = params.has("destination");
   const station = linkedStation ? linked : savedStation;
   const target =
@@ -384,7 +458,7 @@ function restoreSelection() {
   const anchor =
     (linkedStation || linkedFilter ? params.get("from") : savedAnchor) ||
     station;
-  if (Object.hasOwn(stationNames, station)) {
+  if (station && Object.hasOwn(stationNames, station)) {
     const path = (linkedStation ? params.get("path") : savedPath)?.split(",");
     setSelection(
       validStationPath(path) && path[0] === station ? path : [station],
@@ -392,17 +466,22 @@ function restoreSelection() {
   }
   setDestinationFilter(
     target,
-    heading || departureDirection(anchor, target),
+    heading || departureDirection(anchor ?? "", target ?? null),
     anchor,
   );
   render();
 }
 
-function routeMarkers(color, direction, alert, interactive = true) {
+function routeMarkers(
+  color: string | null,
+  direction: string | undefined,
+  alert: RowAlert | undefined,
+  interactive = true,
+) {
   const route = element("span", "route");
   route.setAttribute("aria-hidden", "true");
   if (direction) {
-    route.dataset.direction = direction;
+    route.dataset["direction"] = direction;
     route.append(directionIcon.content.cloneNode(true));
   }
   if (color) route.style.setProperty("--route", routeFill(color));
@@ -412,7 +491,7 @@ function routeMarkers(color, direction, alert, interactive = true) {
   if (alert) {
     const badge = element(interactive ? "button" : "span", "route-alert-badge");
     badge.append(alertIcon(alert.level));
-    if (interactive) {
+    if (badge instanceof HTMLButtonElement) {
       badge.type = "button";
       badge.setAttribute("aria-label", "Show service alerts for " + alert.line);
       badge.setAttribute("aria-controls", "alerts-panel");
@@ -432,20 +511,21 @@ function trainRow({
   direction,
   rowKey,
   station,
-}) {
+}: TrainRow) {
   const row = element("li", "train");
-  row.dataset.rowKey = rowKey;
+  row.dataset["rowKey"] = rowKey;
   row.toggleAttribute("data-unconfirmed", unconfirmed);
-  const filterable = Object.hasOwn(stationNames, train.target);
+  const filterable =
+    train.target !== null && Object.hasOwn(stationNames, train.target);
   const name = element(
     filterable ? "button" : "span",
     "destination",
     train.name || "?",
   );
   if (!train.name) name.title = "Destination unavailable";
-  if (filterable) {
+  if (name instanceof HTMLButtonElement && train.target !== null) {
     name.type = "button";
-    name.dataset.target = train.target;
+    name.dataset["target"] = train.target;
     name.setAttribute(
       "aria-pressed",
       String(Boolean(destinationFilter) && matchesFilter(train)),
@@ -459,6 +539,7 @@ function trainRow({
       ),
     );
   }
+
   const eta = element("span", "eta");
   if (minutes === null) {
     eta.textContent = "?";
@@ -474,11 +555,12 @@ function trainRow({
   } else {
     eta.textContent = "Due";
   }
+
   // Preserve: Show an icon next to the scheduled ones.
   if (train.scheduled) {
-    const icon = document
-      .querySelector("#scheduled-icon")
-      .content.cloneNode(true);
+    const icon = required(
+      document.querySelector<HTMLTemplateElement>("#scheduled-icon"),
+    ).content.cloneNode(true);
     eta.prepend(icon);
     const status = unconfirmed
       ? "Scheduled departure, no corroborating live predictions"
@@ -496,13 +578,20 @@ function trainRow({
   return row;
 }
 
-function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
+function renderBoard(
+  board: Board,
+  code: string,
+  now: number,
+  healthyLines: Map<string, number>,
+  matchesPreviousFilter?: (train: Departure) => boolean,
+) {
   const level = alertStations.get(code) ?? "";
   board.stationBadge.hidden = !level;
-  if (board.stationBadge.dataset.level !== level) {
-    board.stationBadge.dataset.level = level;
+  if (board.stationBadge.dataset["level"] !== level) {
+    board.stationBadge.dataset["level"] = level;
     board.stationBadge.replaceChildren(...(level ? [alertIcon(level)] : []));
   }
+
   const previous = board.departures ?? [];
   const { departures, mergedSignature, nextChangeAt, notice, trains } =
     projectBoard({
@@ -528,6 +617,7 @@ function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
     trains,
     notice,
   ]);
+
   if (board.signature !== signature) {
     const animate =
       board.station === code &&
@@ -537,27 +627,31 @@ function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
       !boardTransition &&
       rowOrderChanged(previous, board.departures);
     const oldHeight = animate ? board.unit.getBoundingClientRect().height : 0;
-    const before = new Map();
+    const before = new Map<string, number>();
     if (animate) {
       const top = board.list.getBoundingClientRect().top;
       for (const row of board.list.children) {
-        if (row.getClientRects().length)
-          before.set(row.dataset.rowKey, row.getBoundingClientRect().top - top);
+        if (row instanceof HTMLElement && row.getClientRects().length)
+          before.set(
+            required(row.dataset["rowKey"]),
+            row.getBoundingClientRect().top - top,
+          );
       }
       for (const animation of board.unit.getAnimations()) animation.cancel();
     }
+
     board.signature = signature;
     board.station = code;
-    board.title.textContent = stationNames[code];
+    board.title.textContent = required(stationNames[code]);
     board.list.setAttribute("aria-label", stationNames[code] + " departures");
-    const focused = document.activeElement?.closest(".train");
+    const focused = document.activeElement?.closest<HTMLElement>(".train");
     const focusedName =
-      focused && board.list.contains(focused) ? focused.dataset.rowKey : "";
+      focused && board.list.contains(focused) ? focused.dataset["rowKey"] : "";
     const rows = trains.map(trainRow);
     board.list.replaceChildren(...rows);
     rows
-      .find((row) => row.dataset.rowKey === focusedName)
-      ?.querySelector(".destination[data-target]")
+      .find((row) => row.dataset["rowKey"] === focusedName)
+      ?.querySelector<HTMLElement>(".destination[data-target]")
       ?.focus({ preventScroll: true });
     board.list.hidden = !trains.length;
     board.empty.hidden = !notice;
@@ -579,8 +673,8 @@ function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
   return { nextChangeAt, rows: trains };
 }
 
-let countdownTimer;
-let departuresTimer;
+let countdownTimer: ReturnType<typeof setTimeout> | undefined;
+let departuresTimer: ReturnType<typeof setTimeout> | undefined;
 
 function stopUpdateTimers() {
   clearTimeout(countdownTimer);
@@ -596,13 +690,13 @@ function scheduleDepartureRefresh() {
     );
 }
 
-function render(matchesPreviousFilter) {
+function render(matchesPreviousFilter?: (train: Departure) => boolean) {
   if (reloading) return;
   const now = Date.now() + timeOffset;
   const healthyLines = corroboratedLines(data?.stations, timetable, now);
   const displayed = selection.map((code) =>
     renderBoard(
-      boards.get(code),
+      required(boards.get(code)),
       code,
       now,
       healthyLines,
@@ -627,7 +721,7 @@ function render(matchesPreviousFilter) {
   clock.hidden = failed || !data;
   const label = failed ? "Couldn’t refresh" : data ? "Live" : "Connecting";
   if (status.textContent !== label) status.textContent = label;
-  refresh.dataset.state = label === "Live" ? "live" : "other";
+  refresh.dataset["state"] = label === "Live" ? "live" : "other";
 }
 
 async function loadSchedule(kind = "auto") {
@@ -654,7 +748,10 @@ async function loadSchedule(kind = "auto") {
     render();
   } catch (error) {
     if (request.finish(false))
-      console.warn("Could not load PATH timetable:", error.message);
+      console.warn(
+        "Could not load PATH timetable:",
+        error instanceof Error ? error.message : error,
+      );
   }
 }
 
@@ -671,7 +768,7 @@ async function loadDepartures(kind = "auto") {
       signal,
     });
     if (!response.ok) throw new Error("Feed unavailable");
-    const serverTime = Date.parse(response.headers.get("Date"));
+    const serverTime = Date.parse(response.headers.get("Date") ?? "");
     const receivedAt = Date.now();
     const feed = await response.json();
     signal.throwIfAborted();
@@ -692,31 +789,45 @@ async function loadDepartures(kind = "auto") {
     if (request.finish(success)) {
       failed = !success;
       scheduleDepartureRefresh();
+      // Reload can begin while the request awaits a response.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition
       if (!reloading) refresh.removeAttribute("aria-busy");
       render();
     }
   }
 }
 
-const alertsToggle = document.querySelector("#alerts-toggle");
-const alertsLabel = document.querySelector("#alerts-label");
-const alertsCaution = document.querySelector("#alerts-caution");
+const alertsToggle = required(
+  document.querySelector<HTMLButtonElement>("#alerts-toggle"),
+);
+const alertsLabel = required(
+  document.querySelector<HTMLElement>("#alerts-label"),
+);
+const alertsCaution = required(
+  document.querySelector<HTMLElement>("#alerts-caution"),
+);
 
-const alertsPanel = document.querySelector("#alerts-panel");
-const alertsInfo = document.querySelector("#alerts-info");
-const alertsList = document.querySelector("#alerts-list");
-let alertSignature;
-let alertsCheckedAt;
+const alertsPanel = required(
+  document.querySelector<HTMLElement>("#alerts-panel"),
+);
+const alertsInfo = required(
+  document.querySelector<HTMLElement>("#alerts-info"),
+);
+const alertsList = required(
+  document.querySelector<HTMLElement>("#alerts-list"),
+);
+let alertSignature: string | undefined;
+let alertsCheckedAt: number | undefined;
 
-function setAlertsOpen(open) {
+function setAlertsOpen(open: boolean) {
   alertsPanel.inert = !open;
   alertsToggle.setAttribute("aria-expanded", String(open));
   if (
     open &&
-    (!alertsCheckedAt ||
+    (alertsCheckedAt === undefined ||
       Date.now() - alertsCheckedAt >= constants.alertsRefreshMs)
   )
-    loadAlerts("manual");
+    void loadAlerts("manual");
 }
 
 alertsToggle.addEventListener("click", () => setAlertsOpen(alertsPanel.inert));
@@ -726,7 +837,7 @@ alertsToggle.addEventListener("click", () => setAlertsOpen(alertsPanel.inert));
 // smooth scrolling to show all of them.
 async function revealAlerts() {
   setAlertsOpen(true);
-  await new Promise(requestAnimationFrame);
+  await new Promise<number>(requestAnimationFrame);
   await Promise.allSettled(
     alertsPanel.getAnimations().map((animation) => animation.finished),
   );
@@ -741,12 +852,12 @@ async function revealAlerts() {
   });
 }
 
-const expandedAlerts = new Set();
-function alertMarker(line, level) {
+const expandedAlerts = new Set<string>();
+function alertMarker(line: (typeof lines)[number], level: AlertLevel) {
   return routeMarkers(line.color, "", { level, line: line.code }, false);
 }
 
-function alertUpdate({ message, timestamp }) {
+function alertUpdate({ message, timestamp }: AlertUpdate) {
   const content = element("div", "alert-update");
   const time = timestamp ? timeFormat.format(timestamp) : null;
   content.append(
@@ -755,7 +866,7 @@ function alertUpdate({ message, timestamp }) {
       : element("span", "alert-time", "?"),
   );
   for (const { text, href } of alertMessageParts(
-    alertMessageText(message, time),
+    alertMessageText(message, time ?? undefined),
   )) {
     if (!href) content.append(document.createTextNode(text));
     else {
@@ -769,9 +880,9 @@ function alertUpdate({ message, timestamp }) {
   return content;
 }
 
-function alertEvent(event) {
+function alertEvent(event: AlertEvent) {
   const item = document.createElement("li");
-  item.dataset.level = event.level;
+  item.dataset["level"] = event.level;
   const markers = element("span", "alert-markers");
   markers.setAttribute("role", "img");
   markers.setAttribute(
@@ -784,8 +895,9 @@ function alertEvent(event) {
     if (line) markers.append(alertMarker(line, event.level));
   }
   if (!markers.childElementCount) markers.append(alertIcon(event.level));
+
   const content = element("div", "alert-body");
-  content.append(alertUpdate(event.updates[0]));
+  content.append(alertUpdate(required(event.updates[0])));
   if (event.updates.length > 1) {
     const earlierCount = event.updates.length - 1;
     const toggle = element(
@@ -798,7 +910,7 @@ function alertEvent(event) {
     const clip = element("div", "alert-history-clip");
     clip.append(...event.updates.slice(1).map(alertUpdate));
     history.append(clip);
-    function setOpen(open) {
+    function setOpen(open: boolean) {
       toggle.setAttribute("aria-expanded", String(open));
       history.inert = !open;
       if (open) expandedAlerts.add(event.id);
@@ -864,9 +976,9 @@ function bindRefresh() {
   bindRefreshPress(refresh, {
     isReloading: () => reloading,
     onRefresh() {
-      loadDepartures("manual");
-      loadAlerts("manual");
-      loadSchedule("manual");
+      void loadDepartures("manual");
+      void loadAlerts("manual");
+      void loadSchedule("manual");
     },
     onReload: reloadPage,
   });
@@ -882,16 +994,17 @@ async function reloadPage() {
   reloading = true;
   refresh.setAttribute("aria-busy", "true");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const animation = document
-    .querySelector("main")
-    .animate([{ opacity: 1 }, { opacity: 0 }], {
+  const animation = required(document.querySelector("main")).animate(
+    [{ opacity: 1 }, { opacity: 0 }],
+    {
       duration: reducedMotion ? 0 : constants.pageFadeMs,
       easing: "ease-out",
       fill: "forwards",
-    });
+    },
+  );
   await animation.finished;
   // Let the faded frame paint before starting the navigation.
-  await new Promise((resolve) =>
+  await new Promise<number>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(resolve)),
   );
   window.location.reload();
@@ -899,7 +1012,9 @@ async function reloadPage() {
 
 // Change the sampling box size on the next foreground frame without moving the
 // board.
-const statusBarSurface = document.querySelector(".status-bar-color");
+const statusBarSurface = required(
+  document.querySelector<HTMLElement>(".status-bar-color"),
+);
 const iosStandalone =
   navigator.standalone === true ||
   (matchMedia("(display-mode: standalone)").matches &&
@@ -914,7 +1029,7 @@ function openStationMap() {
   boardTransition?.skipTransition();
   stationMap.open();
 }
-let statusBarFrame;
+let statusBarFrame = 0;
 // Preserve: The status bar fade is mostly an iOS quirk, but do something on
 // window refocus that attempts to clear it.
 function resampleStatusBar() {
@@ -933,16 +1048,16 @@ document.addEventListener("visibilitychange", () => {
   else {
     resampleStatusBar();
     render();
-    loadDepartures();
-    loadAlerts();
-    loadSchedule();
+    void loadDepartures();
+    void loadAlerts();
+    void loadSchedule();
   }
 });
 // Preserve: For the app when loading, start faded out and only fade in after
 // initializing and loading all non-network things like what the previously
 // selected station is.
 restoreSelection();
-bindPageScroll(document.querySelector("main"));
+bindPageScroll(required(document.querySelector("main")));
 // Preserve: Wait up to 0.5s for the data to load before fading in the app.
 const initialRequests = [loadAlerts(), loadDepartures(), loadSchedule()];
 setInterval(loadAlerts, constants.alertsRefreshMs);
