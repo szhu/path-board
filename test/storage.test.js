@@ -20,13 +20,12 @@ test("preferences are isolated by app path, with the root keys preserved", () =>
     const window = {};
     vm.runInNewContext(init, {
       document: {
-        addEventListener: () => {},
         baseURI: "https://example.com" + path,
         documentElement: { dataset: {} },
-        querySelector: () => null,
+        querySelectorAll: () => [],
       },
       localStorage,
-      matchMedia: () => ({ addEventListener: () => {}, matches: false }),
+      matchMedia: () => ({ matches: false }),
       URL,
       window,
     });

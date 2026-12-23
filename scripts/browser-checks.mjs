@@ -29,6 +29,8 @@ async function openBoard(
   t,
   {
     query = "station=GRV",
+    javaScriptEnabled = true,
+    alertEvents = [],
     reducedMotion = "reduce",
     results = [station("GRV", [message("World Trade Center", 120)])],
   } = {},
@@ -43,6 +45,7 @@ async function openBoard(
   const page = await browser.newPage({
     hasTouch: true,
     isMobile: true,
+    javaScriptEnabled,
     reducedMotion,
     viewport: { height: 844, width: 390 },
   });
@@ -59,14 +62,17 @@ async function openBoard(
         json: { results },
       });
     }
-    if (path === proxy(feeds.alerts)) return route.fulfill({ json: [] });
+    if (path === proxy(feeds.alerts))
+      return route.fulfill({ json: alertEvents });
     if (path === proxy(feeds.schedule)) return route.fulfill({ status: 503 });
     const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     return route.fulfill({ path: join("dist/client", file) });
   });
   await page.goto(origin + "/?" + query);
-  await page.locator(".train").first().waitFor();
-  await page.locator("html.ready").waitFor();
+  if (javaScriptEnabled) {
+    if (query) await page.locator(".train").first().waitFor();
+    await page.locator("html.ready").waitFor();
+  }
   return {
     async advance(ms) {
       time = new Date(+time + ms);
@@ -105,6 +111,237 @@ test("the retrieval clock changes only after a successful refresh", async (t) =>
     "Couldn’t refresh",
   );
   assert.equal(await page.locator(".train").count(), 1);
+});
+
+test("refresh taps trigger exactly one departure request", async (t) => {
+  const { page, advance } = await openBoard(t);
+  await advance(5000);
+  let requests = 0;
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname + new URL(request.url()).search ===
+      proxy(feeds.departures)
+    )
+      requests++;
+  });
+  await page.locator(".refresh").tap();
+  await page.waitForFunction(
+    () =>
+      globalThis.document.querySelector("#clock").textContent ===
+      "10:00:05 AM ET",
+  );
+  assert.equal(requests, 1);
+});
+
+test("refresh activation follows the release position and ignores cancelled presses", async (t) => {
+  const { page, advance } = await openBoard(t);
+  const refresh = page.locator(".refresh");
+  const box = await refresh.boundingBox();
+  const center = [box.x + box.width / 2, box.y + box.height / 2];
+  const outside = [box.x - 10, center[1]];
+  const clock = page.locator("#clock");
+  const requests = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname + new URL(request.url()).search ===
+      proxy(feeds.departures)
+    )
+      requests.push(request);
+  });
+  await advance(5000);
+  await page.mouse.move(...center);
+  await page.mouse.down();
+  assert.equal(await refresh.getAttribute("data-pointer-press"), "inside");
+  await page.mouse.move(...outside);
+  assert.equal(await refresh.getAttribute("data-pointer-press"), "outside");
+  await page.mouse.up();
+  assert.equal(await refresh.getAttribute("data-pointer-press"), null);
+  assert.equal(requests.length, 0);
+
+  await page.mouse.move(...center);
+  await page.mouse.down();
+  await refresh.dispatchEvent("pointercancel", { pointerId: 1 });
+  await page.mouse.up();
+  assert.equal(await refresh.getAttribute("data-pointer-press"), null);
+  assert.equal(requests.length, 0);
+
+  await page.mouse.move(...center);
+  await page.mouse.down();
+  await page.mouse.move(...outside);
+  await page.mouse.move(...center);
+  assert.equal(await refresh.getAttribute("data-pointer-press"), "inside");
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      globalThis.document.querySelector("#clock").textContent ===
+      "10:00:05 AM ET",
+  );
+  assert.equal(requests.length, 1);
+  assert.equal(await clock.textContent(), "10:00:05 AM ET");
+  await advance(5000);
+  await refresh.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () =>
+      globalThis.document.querySelector("#clock").textContent ===
+      "10:00:10 AM ET",
+  );
+  assert.equal(requests.length, 2);
+});
+
+test("missing the long-press deadline outside does not restart the timer", async (t) => {
+  const { page, advance } = await openBoard(t);
+  const refresh = page.locator(".refresh");
+  const box = await refresh.boundingBox();
+  const center = [box.x + box.width / 2, box.y + box.height / 2];
+  let navigations = 0;
+  page.on("framenavigated", () => navigations++);
+  await advance(5000);
+  await page.mouse.move(...center);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 10, center[1]);
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  await page.mouse.move(...center);
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  assert.equal(navigations, 0);
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      globalThis.document.querySelector("#clock").textContent ===
+      "10:00:05 AM ET",
+  );
+  assert.equal(navigations, 0);
+});
+
+test("station keyboard activation closes the map and restores focus", async (t) => {
+  const { page } = await openBoard(t);
+  const trigger = page.locator("#primary");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#station-map[open]").waitFor();
+  await page.locator('[data-station="HOB"]').focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#station-map[open]").waitFor({ state: "hidden" });
+  await page.waitForFunction(
+    () =>
+      new URL(globalThis.location.href).searchParams.get("station") === "HOB" &&
+      globalThis.document.activeElement?.id === "primary",
+  );
+});
+
+test("keyboard neighbor selection stays open and each map session starts fresh", async (t) => {
+  const { page } = await openBoard(t);
+  const trigger = page.locator("#primary");
+  const map = page.locator("#station-map");
+  await trigger.click();
+  await page.locator('[data-station="EXP"]').focus();
+  await page.keyboard.press("Shift+Enter");
+  await page.waitForFunction(
+    () =>
+      new URL(globalThis.location.href).searchParams.get("path") === "GRV,EXP",
+  );
+  assert.equal(await map.getAttribute("open"), "");
+  assert.equal(
+    await page.locator("#map-status").textContent(),
+    "Grove Street, Exchange Place selected.",
+  );
+  assert.equal(await page.locator("main").getAttribute("inert"), "");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => globalThis.document.activeElement?.id === "primary",
+  );
+  assert.equal(await map.getAttribute("open"), null);
+  assert.equal(await page.locator("main").getAttribute("inert"), null);
+  await trigger.click();
+  assert.equal(
+    await page.locator("#station-map-title").textContent(),
+    "Choose a station",
+  );
+  await page.mouse.click(1, 1);
+  await page.waitForFunction(
+    () => !globalThis.document.querySelector("#station-map").open,
+  );
+  await page.waitForFunction(
+    () => !globalThis.document.querySelector("main").inert,
+  );
+});
+
+test("map pointer cancellation and holding do not change selection until release", async (t) => {
+  const { page } = await openBoard(t);
+  await page.locator("#primary").click();
+  const diagram = page.locator("#map-diagram");
+  const target = page.locator('[data-station="HOB"] .map-node');
+  const box = await target.boundingBox();
+  const center = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(...center);
+  await page.mouse.down();
+  assert.equal(
+    await page.locator("#station-map-title").textContent(),
+    "Hoboken",
+  );
+  await diagram.dispatchEvent("pointercancel", { pointerId: 1 });
+  await page.mouse.up();
+  assert.equal(
+    await page.locator("#station-map-title").textContent(),
+    "Choose a station",
+  );
+  assert.equal(new URL(page.url()).searchParams.get("station"), "GRV");
+  assert.equal(await page.locator("#station-map").getAttribute("open"), "");
+  await page.mouse.move(...center);
+  await page.mouse.down();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(new URL(page.url()).searchParams.get("station"), "GRV");
+  await page.mouse.up();
+  await page.waitForFunction(
+    () =>
+      new URL(globalThis.location.href).searchParams.get("station") === "HOB",
+  );
+  assert.equal(await page.locator("#station-map").getAttribute("open"), null);
+});
+
+test("presses on blank map space do not capture or select a station", async (t) => {
+  const { page } = await openBoard(t);
+  await page.locator("#primary").click();
+  const diagram = page.locator("#map-diagram");
+  const blank = await diagram.evaluate((node) => {
+    const area = node.getBoundingClientRect();
+    const boxes = Array.from(node.querySelectorAll(".map-station")).flatMap(
+      (button) => {
+        const range = globalThis.document.createRange();
+        range.selectNodeContents(button.querySelector(".map-station-name"));
+        return [
+          button.querySelector(".map-node").getBoundingClientRect(),
+          range.getBoundingClientRect(),
+        ];
+      },
+    );
+    for (let y = area.top + 5; y < area.bottom - 5; y += 5)
+      for (let x = area.left + 5; x < area.right - 5; x += 5)
+        if (
+          boxes.every(
+            (box) =>
+              Math.hypot(
+                Math.max(box.left - x, 0, x - box.right),
+                Math.max(box.top - y, 0, y - box.bottom),
+              ) > 35,
+          )
+        )
+          return [x, y];
+  });
+  assert.ok(blank);
+  await page.mouse.move(...blank);
+  await page.mouse.down();
+  const box = await page
+    .locator('[data-station="HOB"] .map-node')
+    .boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.up();
+  assert.equal(
+    await page.locator("#station-map-title").textContent(),
+    "Choose a station",
+  );
+  assert.equal(await page.locator("#station-map").getAttribute("open"), "");
+  assert.equal(new URL(page.url()).searchParams.get("station"), "GRV");
 });
 
 test("dragging across adjacent stations commits the selection and closes the map", async (t) => {
@@ -319,4 +556,296 @@ test("SVG route endpoints track the station layout when the viewport changes", a
       );
     });
   }
+});
+
+test("JavaScript-disabled browsers show a fallback and React owns the entire board", async (t) => {
+  const fallback = await openBoard(t, { javaScriptEnabled: false, query: "" });
+  assert.equal(await fallback.page.locator("#app > *").count(), 0);
+  assert.equal(await fallback.page.locator("button").count(), 0);
+  const message = fallback.page.locator("noscript main");
+  assert.equal(await message.isVisible(), true);
+  assert.equal(
+    (await message.textContent()).trim(),
+    "Turn on JavaScript to view live departures.",
+  );
+  const app = await openBoard(t, { query: "" });
+  assert.equal(
+    await app.page.locator("#primary-name").textContent(),
+    "Choose a station",
+  );
+  assert.equal(await app.page.locator(".train").count(), 0);
+  assert.equal(
+    await app.page.locator("#alerts-label").textContent(),
+    "No service alerts",
+  );
+});
+
+test("filter applies across station boards and clears on a changed station", async (t) => {
+  const wtc = message(
+    "World Trade Center",
+    120,
+    "D93A30",
+    initialTime.toISOString(),
+    "WTC",
+  );
+  const nwk = message(
+    "Newark",
+    180,
+    "D93A30",
+    initialTime.toISOString(),
+    "NWK",
+  );
+  const street = message(
+    "33rd Street",
+    240,
+    "FF9900",
+    initialTime.toISOString(),
+    "33S",
+  );
+  const { page } = await openBoard(t, {
+    query: "station=GRV&path=GRV%2CEXP",
+    results: [station("GRV", [wtc, nwk, street]), station("EXP", [wtc, nwk])],
+  });
+  await page.locator(".destination[data-target=WTC]").first().click();
+  assert.deepEqual(await page.locator(".destination").allTextContents(), [
+    "World Trade Center",
+    "World Trade Center",
+  ]);
+  await page.locator("#switch-destination-mode").click();
+  assert.equal(
+    await page.evaluate(() =>
+      globalThis.pathStorage.getItem("path-filter-mode"),
+    ),
+    "direction",
+  );
+  await page.locator("#primary").click();
+  await page.locator('[data-station="EXP"]').focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#station-map[open]").waitFor({ state: "hidden" });
+  assert.equal(await page.locator("#destination-filter").isVisible(), false);
+  assert.equal(
+    await page.evaluate(() =>
+      globalThis.pathStorage.getItem("path-filter-mode"),
+    ),
+    "direction",
+  );
+  assert.equal(new URL(page.url()).searchParams.get("station"), "EXP");
+});
+
+test("a station alert opens the panel and restores focus to its toggle", async (t) => {
+  const { page } = await openBoard(t, {
+    alertEvents: [
+      {
+        ebid: "station-notice",
+        messageid: "latest",
+        sentdate2: "/Date(1796137200000)/",
+        SentMessage: "Grove Street station notice.",
+        state: "Open",
+      },
+    ],
+  });
+  const stationAlert = page.locator(".station-alert");
+  await stationAlert.waitFor();
+  await stationAlert.click();
+  await page.waitForFunction(
+    () => globalThis.document.activeElement?.id === "alerts-toggle",
+  );
+  assert.equal(
+    await page.locator("#alerts-toggle").getAttribute("aria-expanded"),
+    "true",
+  );
+  assert.equal(await page.locator("#alerts-panel").getAttribute("inert"), null);
+});
+test("expanded alert history keeps its state after a refresh", async (t) => {
+  const alertEvents = [
+    {
+      ebid: "event",
+      messageid: "latest",
+      sentdate2: "/Date(1796137200000)/",
+      SentMessage: "New notice",
+      state: "Open",
+    },
+    {
+      ebid: "event",
+      messageid: "earlier",
+      sentdate2: "/Date(1796137100000)/",
+      SentMessage: "Previous notice",
+      state: "Open",
+    },
+  ];
+  const { page, refresh } = await openBoard(t, { alertEvents });
+  await page.locator("#alerts-toggle").click();
+  const toggle = page.locator(".alert-history-toggle");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  alertEvents.unshift({
+    ebid: "event",
+    messageid: "newest",
+    sentdate2: "/Date(1796137300000)/",
+    SentMessage: "Changed notice",
+    state: "Open",
+  });
+  await refresh();
+  await page.waitForFunction(() =>
+    globalThis.document
+      .querySelector(".alert-update")
+      ?.textContent.includes("Changed notice"),
+  );
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(await toggle.textContent(), "2 earlier updates");
+});
+
+test("a focused train retains focus after its row changes position", async (t) => {
+  const wtc = message(
+    "World Trade Center",
+    120,
+    "D93A30",
+    initialTime.toISOString(),
+    "WTC",
+  );
+  const nwk = message(
+    "Newark",
+    150,
+    "D93A30",
+    initialTime.toISOString(),
+    "NWK",
+  );
+  const results = [station("GRV", [wtc, nwk])];
+  const { page, refresh } = await openBoard(t, { results });
+  const target = page.locator(".destination[data-target=WTC]");
+  await target.focus();
+  const key = await target.evaluate(
+    (node) => node.closest(".train").dataset.rowKey,
+  );
+  wtc.secondsToArrival = 150;
+  nwk.secondsToArrival = 120;
+  await refresh();
+  await page.waitForFunction(
+    () =>
+      globalThis.document.querySelector(".destination").dataset.target ===
+      "NWK",
+  );
+  assert.equal(
+    await target.evaluate((node) => node.closest(".train").dataset.rowKey),
+    key,
+  );
+  assert.equal(
+    await target.evaluate((node) => node === globalThis.document.activeElement),
+    true,
+  );
+});
+
+// Preserve: Tapping the PATH logo should always switch between light and dark.
+// Follow the system when the new appearance matches it; otherwise keep a fixed
+// theme until the next tap.
+test("theme preference follows the system only in auto and survives React mounting", async (t) => {
+  const { page } = await openBoard(t);
+  const wordmark = page.locator(".wordmark");
+  const html = page.locator("html");
+
+  async function changeSystem(colorScheme) {
+    await page.evaluate(() => {
+      const root = globalThis.document.documentElement;
+      delete root.dataset.systemThemeChanged;
+      globalThis.matchMedia("(prefers-color-scheme: dark)").addEventListener(
+        "change",
+        () => {
+          root.dataset.systemThemeChanged = "true";
+        },
+        { once: true },
+      );
+    });
+    await page.emulateMedia({ colorScheme });
+    await page.locator('html[data-system-theme-changed="true"]').waitFor();
+  }
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(
+    () => globalThis.document.documentElement.dataset.theme === "light",
+  );
+  await wordmark.click();
+  assert.equal(await html.getAttribute("data-theme"), "dark");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "true");
+
+  await changeSystem("dark");
+  assert.equal(await html.getAttribute("data-theme"), "dark");
+  await page.reload();
+  await page.locator("html.ready").waitFor();
+  assert.equal(await html.getAttribute("data-theme"), "dark");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "true");
+
+  await wordmark.click();
+  assert.equal(await html.getAttribute("data-theme"), "light");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "true");
+  await wordmark.click();
+  assert.equal(await html.getAttribute("data-theme"), "dark");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "false");
+  await wordmark.click();
+  assert.equal(await html.getAttribute("data-theme"), "light");
+  await changeSystem("light");
+  assert.equal(await html.getAttribute("data-theme"), "light");
+  await page.reload();
+  await page.locator("html.ready").waitFor();
+  assert.equal(await html.getAttribute("data-theme"), "light");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "true");
+
+  await wordmark.click();
+  assert.equal(await html.getAttribute("data-theme"), "dark");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "true");
+  await wordmark.click();
+  assert.equal(await html.getAttribute("data-theme"), "light");
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "false");
+  await changeSystem("dark");
+  await page.waitForFunction(
+    () => globalThis.document.documentElement.dataset.theme === "dark",
+  );
+  assert.equal(await wordmark.getAttribute("aria-pressed"), "false");
+});
+
+test("long press cancels in-flight refresh before navigation", async (t) => {
+  const { page, refresh } = await openBoard(t, {
+    reducedMotion: "no-preference",
+  });
+  const aborted = Promise.withResolvers();
+  await page.exposeFunction("reportRefreshAbort", () => aborted.resolve());
+  await page.evaluate((departureUrl) => {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = (input, options) => {
+      if (input !== departureUrl) return fetch(input, options);
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener(
+          "abort",
+          () => {
+            void globalThis.reportRefreshAbort();
+            reject(options.signal.reason);
+          },
+          { once: true },
+        );
+      });
+    };
+  }, proxy(feeds.departures));
+  await refresh();
+  await page.locator('.refresh[aria-busy="true"]').waitFor();
+  const button = await page.locator(".refresh").boundingBox();
+  await page.mouse.move(
+    button.x + button.width / 2,
+    button.y + button.height / 2,
+  );
+  const navigation = page.waitForEvent("framenavigated");
+  await page.mouse.down();
+  await page.mouse.move(button.x - 10, button.y + button.height / 2);
+  await page.mouse.move(
+    button.x + button.width / 2,
+    button.y + button.height / 2,
+  );
+  await Promise.race([
+    aborted.promise,
+    navigation.then(() => {
+      throw Error("Navigation started before the refresh was cancelled");
+    }),
+  ]);
+  await navigation;
+  await page.mouse.up();
+  await page.locator("html.ready").waitFor();
+  assert.equal(await page.locator("#feed-status").textContent(), "Live");
 });

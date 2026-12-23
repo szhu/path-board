@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { columns, layout, mapEdgePoints } from "../src/data/map.ts";
-import { bindStationGesture, stationHitAt } from "../src/station-gesture.ts";
+import { stationHitAt } from "../src/station-gesture.ts";
 import { routeEdges, routes } from "../src/stations.ts";
 
 function locations(width, height) {
@@ -57,65 +57,6 @@ test("green continues straight south after leaving Hoboken; orange continues nor
         (x >= orange[i - 1][0] - 1e-6 && y <= orange[i - 1][1] + 1e-6),
     ),
   );
-});
-
-test("station presses share the same selection flow regardless of duration or distance", () => {
-  for (const [duration, distance, release, expected] of [
-    [100, 0, "pointerup", ["start", "drop"]],
-    [1000, 0, "pointerup", ["start", "drop"]],
-    [1000, 1, "pointerup", ["start", "move", "drop"]],
-    [1000, 30, "pointerup", ["start", "move", "drop"]],
-    [1000, 0, "pointercancel", ["start", "end"]],
-  ]) {
-    const button = new EventTarget();
-    button.setPointerCapture = () => {};
-    const actions = [];
-    bindStationGesture(button, (_event, phase) => {
-      actions.push(phase);
-      return true;
-    });
-    function send(type, timeStamp, clientX, detail = 1) {
-      const event = new Event(type);
-      for (const [name, value] of Object.entries({
-        button: 0,
-        clientX,
-        clientY: 0,
-        detail,
-        isPrimary: true,
-        pointerId: 1,
-        pointerType: detail ? "touch" : "",
-        timeStamp,
-      }))
-        Object.defineProperty(event, name, { value });
-      button.dispatchEvent(event);
-    }
-    send("pointerdown", 0, 0);
-    if (distance) send("pointermove", duration / 2, distance);
-    send(release, duration, distance);
-    send("click", duration, distance);
-    assert.deepEqual(actions, expected);
-  }
-});
-
-test("gestures begun outside any station target do not capture or commit", () => {
-  const diagram = new EventTarget();
-  diagram.setPointerCapture = () => assert.fail("no station was hit");
-  const actions = [];
-  bindStationGesture(diagram, (_event, phase) => {
-    actions.push(phase);
-    return false;
-  });
-  for (const type of ["pointerdown", "pointermove", "pointerup"]) {
-    const event = new Event(type);
-    for (const [key, value] of Object.entries({
-      button: 0,
-      isPrimary: true,
-      pointerId: 1,
-    }))
-      Object.defineProperty(event, key, { value });
-    diagram.dispatchEvent(event);
-  }
-  assert.deepEqual(actions, ["start"]);
 });
 
 function box(left, top, right, bottom) {

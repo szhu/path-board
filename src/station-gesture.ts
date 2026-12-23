@@ -1,7 +1,5 @@
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
 
-export type GesturePhase = "start" | "move" | "end" | "drop";
-
 export interface StationPreview {
   cancel: boolean;
   contact: string;
@@ -44,38 +42,6 @@ export function stationHitAt(x: number, y: number, markup: Map<string, Box[]>) {
       (second?.distance ?? Infinity)
   )
     return closest.code;
-}
-
-export function bindStationGesture(
-  diagram: HTMLElement,
-  onGesture: (event: PointerEvent, phase: GesturePhase) => boolean | void,
-) {
-  let pointerId: number | undefined;
-
-  diagram.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary || pointerId !== undefined)
-      return;
-    if (!onGesture(event, "start")) return;
-    pointerId = event.pointerId;
-    diagram.setPointerCapture(pointerId);
-  });
-  diagram.addEventListener("pointermove", (event) => {
-    if (pointerId === event.pointerId) onGesture(event, "move");
-  });
-
-  function finish(event: PointerEvent) {
-    if (pointerId !== event.pointerId) return;
-    pointerId = undefined;
-    onGesture(event, event.type === "pointerup" ? "drop" : "end");
-  }
-  for (const type of [
-    "pointerup",
-    "pointercancel",
-    "lostpointercapture",
-  ] as const) {
-    diagram.addEventListener(type, finish);
-  }
-  diagram.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
 export function updateStationPreview(

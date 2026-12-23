@@ -1,4 +1,8 @@
-export function bindPageScroll(main: HTMLElement, viewport = window) {
+export function bindPageScroll(
+  main: HTMLElement,
+  viewport = window,
+  signal?: AbortSignal,
+) {
   const document = main.ownerDocument;
   const root = document.documentElement;
   const motion = viewport.matchMedia("(prefers-reduced-motion: reduce)");
@@ -36,17 +40,27 @@ export function bindPageScroll(main: HTMLElement, viewport = window) {
     }
   }
 
-  document.addEventListener("scrollend", () => {
-    returningToTop = false;
-    sync();
-  });
+  document.addEventListener(
+    "scrollend",
+    () => {
+      returningToTop = false;
+      sync();
+    },
+    { signal },
+  );
   // Older browsers can still lock once the scroll reaches the top.
   if (!Reflect.has(document, "onscrollend"))
-    document.addEventListener("scroll", () => {
-      if (viewport.scrollY === 0) sync();
-    });
+    document.addEventListener(
+      "scroll",
+      () => {
+        if (viewport.scrollY === 0) sync();
+      },
+      { signal },
+    );
 
   sync();
-  new viewport.ResizeObserver(sync).observe(main);
-  viewport.addEventListener("resize", sync);
+  const observer = new viewport.ResizeObserver(sync);
+  observer.observe(main);
+  viewport.addEventListener("resize", sync, { signal });
+  return () => observer.disconnect();
 }
