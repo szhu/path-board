@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { groupAlerts } from "../src/queries/query-alerts.ts";
+import { alertTargets, lineAlertLevel } from "../src/transit/alerts.ts";
 import {
   alertMessageParts,
   alertMessageText,
-  alertTargets,
   alertTitle,
-  groupAlerts,
-  lineAlertLevel,
-} from "../src/alerts.ts";
+} from "../src/ui/alerts/format.ts";
 
 function row(ebid, timestamp, state, subject, body = subject) {
   return {

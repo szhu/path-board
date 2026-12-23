@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { compareDepartures } from "../src/transit/departures.ts";
 import {
-  compareDepartures,
   matchTrainRows,
   predictionDisclaimer,
   rowOrderChanged,
-} from "../src/train-rows.ts";
+} from "../src/ui/boards/train-rows.ts";
 
 function row(seconds, target = "WTC", color = "red") {
   return {

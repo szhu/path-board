@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node scripts/build.mjs",
     "deploy:github-pages": "npm run build && node scripts/deploy-github-pages.mjs",
-    "dev": "node --watch-path=src --watch-path=build.mjs --watch-path=dev.mjs dev.mjs",
+    "dev": "node --watch-path=src --watch-path=scripts/build.mjs --watch-path=scripts/dev.mjs scripts/dev.mjs",
     "lint": "npm run typecheck && npm run lint:source && npm run lint:oxlint -- . && npm run lint:prettier -- --check .",
     "lint:fix": "npm run lint:prettier -- --write --cache --cache-strategy content . && (npm run lint:oxlint -- --fix . || npm run lint:oxlint -- --fix .) && npm run lint:prettier -- --write --cache --cache-strategy content .",
     "lint:oxlint": "oxlint --no-error-on-unmatched-pattern --type-aware",

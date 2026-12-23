@@ -34,6 +34,7 @@
       },
       "files": ["src/**/*.js", "src/**/*.ts", "src/**/*.tsx"],
       "rules": {
+        "import/no-cycle": "error",
         "no-restricted-globals": [
           "error",
           {
@@ -88,7 +89,7 @@
         "browser": false,
         "worker": true
       },
-      "files": ["src/worker.js"],
+      "files": ["src/proxy/worker.js"],
       "globals": {
         "allowlist": "readonly",
         "assets": "readonly",
@@ -198,7 +199,7 @@
       }
     }
   ],
-  "plugins": ["typescript"],
+  "plugins": ["import", "typescript"],
   "rules": {
     "@stylistic/padding-line-between-statements": [
       "error",

@@ -4,7 +4,9 @@ Keep the design connected to PATH's physical trains, stations, and signs.
 
 # Code
 
-Avoid unreviewed opinionated decisions. Simplify them or ask for review. Keep PATH-specific data in src/data/.
+Avoid unreviewed opinionated decisions. Simplify them or ask for review. Keep transit definitions and domain calculations in src/transit/, feed acquisition and normalization in src/queries/, and app-specific presentation and interaction in src/ui/. Only put general-purpose additions that could plausibly belong to an existing API in src/extends/. Put declarations for external APIs in src/extends/@types/, named for the API being extended. Keep app-specific declarations with the app code that owns them.
+
+Keep dependencies flowing from UI to queries to transit to extends. Compose independent UI areas in src/ui/app/; shared UI modules can be imported by any UI area. Queries may also use the proxy client; the proxy layer is independent of transit, queries, and UI. Only the build and tests consume the self-contained proxy worker directly, not application modules; the worker does not import other modules. Shared application constants can be used by UI, queries, transit, and proxy. Prefer natural filename prefixes that sort closely related files together when they make the names clearer.
 
 Our formatters are strict (comments reflow as Markdown, keys get sorted). Verify anything formatting-sensitive after linting.
 

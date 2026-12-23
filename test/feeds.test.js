@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { feeds } from "../src/data/feeds.ts";
+import { proxyRewrites, proxyUrl } from "../src/proxy/client.ts";
+import { feeds } from "../src/queries/feeds.ts";
 import {
   beginFeedRequest,
   departureRefreshDelay,
   waitForInitialData,
-} from "../src/feeds.ts";
-import { proxyRewrites, proxyUrl } from "../src/proxy.ts";
+} from "../src/queries/feeds.ts";
 
 function sameOrigin(url) {
   const { protocol, host, pathname, search } = new URL(url);

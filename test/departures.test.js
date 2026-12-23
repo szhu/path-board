@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDepartures } from "../src/departures.ts";
+import { parseDepartures } from "../src/queries/query-departures.ts";
 
 test("ingestion keeps usable fields and unusable rows for known stations", () => {
   const checkedAt = Date.parse("2026-12-01T15:00:00Z");

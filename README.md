@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The server restarts when you edit files in `src/`, `build.mjs`, or `dev.mjs`. Refresh the browser to see your changes.
+Open [localhost:3000](http://localhost:3000). The server restarts when you edit files in `src/`, `scripts/build.mjs`, or `scripts/dev.mjs`. Refresh the browser to see your changes.
 
 ```sh
 npm test

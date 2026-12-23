@@ -5,7 +5,6 @@ import {
   departureDirection,
   directionFilterDiffers,
   directionFilterName,
-  extendStationRange,
   lineCodeForColor,
   lines,
   matchesDirectedServices,
@@ -13,7 +12,8 @@ import {
   servicesInDirection,
   stationNames,
   validStationPath,
-} from "../src/stations.ts";
+} from "../src/transit/stations.ts";
+import { extendStationRange } from "../src/ui/map/map-gesture.ts";
 
 function terminalsInDirection(station, direction) {
   return new Set(

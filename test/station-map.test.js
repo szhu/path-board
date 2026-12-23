@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { columns, layout, mapEdgePoints } from "../src/data/map.ts";
-import { stationHitAt } from "../src/station-gesture.ts";
-import { routeEdges, routes } from "../src/stations.ts";
+import { routeEdges, routes } from "../src/transit/stations.ts";
+import { columns, layout, mapEdgePoints } from "../src/ui/map/map-geometry.ts";
+import { stationHitAt } from "../src/ui/map/map-gesture.ts";
 
 function locations(width, height) {
   return new Map(

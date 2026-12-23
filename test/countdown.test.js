@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  countdown,
-  departedExpiry,
-  predictionExpiry,
-} from "../src/countdown.ts";
+import { departedExpiry, predictionExpiry } from "../src/transit/departures.ts";
+import { countdown } from "../src/ui/boards/countdown.ts";
 
 test("countdown boundaries exactly follow the displayed rounded minutes", () => {
   const train = { arrivesAt: 180_000 };

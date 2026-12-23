@@ -4,7 +4,7 @@ import test from "node:test";
 
 await mkdir("dist/client", { recursive: true });
 await writeFile("dist/client/obsolete.png", "");
-await import("../build.mjs");
+await import("../scripts/build.mjs");
 const { default: worker } = await import("../dist/server/index.js");
 
 test("a rebuild removes obsolete assets", async () => {

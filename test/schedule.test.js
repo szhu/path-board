@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
-  corroboratedLines,
   parseCSV,
   prepareTimetable,
-  supplementDepartures,
   unzipTimetable,
+} from "../src/queries/query-timetable.ts";
+import { lineCodeForColor } from "../src/transit/stations.ts";
+import {
+  corroboratedLines,
   upcomingScheduled,
-} from "../src/schedule.ts";
-import { lineCodeForColor } from "../src/stations.ts";
+} from "../src/transit/timetable.ts";
+import { supplementDepartures } from "../src/ui/boards/board-state.ts";
 
 const time = Date.parse("2026-12-12T04:55:00Z"); // 11:55pm Friday ET
 function row(target, min, line = "JSQ-33S") {

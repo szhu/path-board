@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { constants } from "../src/constants.ts";
-import { feeds } from "../src/data/feeds.ts";
-import { proxyRewrites, proxyUrl } from "../src/proxy.ts";
+import { proxyRewrites, proxyUrl } from "../src/proxy/client.ts";
+import { feeds } from "../src/queries/feeds.ts";
 
 const allowlist = proxyRewrites(Object.values(feeds));
 const source = await readFile(
-  new URL("../src/worker.js", import.meta.url),
+  new URL("../src/proxy/worker.js", import.meta.url),
   "utf8",
 );
 const worker = (
