@@ -1,5 +1,5 @@
-const releasedAt = 1798033214496;
-const appAssets = ["assets/index-CctRVfw-.css","assets/index-CkelLvUz.js","icon-180.png","icon-192.png","icon-512.png","icon-maskable-512.png","./","manifest.webmanifest"];
+const releasedAt = 1798033567836;
+const appAssets = ["assets/index-CctRVfw-.css","assets/index-CwyK__7_.js","icon-180.png","icon-192.png","icon-512.png","icon-maskable-512.png","./","manifest.webmanifest"];
 // The build supplies the release timestamp and exact list of app assets.
 const scope = self.registration.scope;
 const prefix = "path-board:app:" + scope + ":";
