@@ -1,16 +1,18 @@
 import { constants } from "./constants.js";
 import {
-  columnSides,
-  columns,
   edgeLaneEnds,
   labelPlacement,
-  layout,
   mapColors,
   mapEdgePoints,
 } from "./data/map.js";
+import { mapTargets } from "./map-targets.js";
+import {
+  bindStationGesture,
+  stationHitAt,
+  updateStationPreview,
+} from "./station-gesture.js";
 import {
   adjacentStations,
-  extendStationRange,
   lines,
   routeEdges,
   setRangeLabel,
@@ -43,56 +45,6 @@ function lanePoints(points, startOffset, endOffset) {
       y + ((bx - ax) * offset) / length,
     ];
   });
-}
-
-function distanceToBox(x, y, { left, right, top, bottom }) {
-  return Math.hypot(
-    Math.max(left - x, 0, x - right),
-    Math.max(top - y, 0, y - bottom),
-  );
-}
-
-// Preserve: Directly inside the bounding box of the visible markup counts. If
-// within 30px, is it more than twice as close to the closest bounding box of
-// the selected one versus the second closest one?
-export function stationHitAt(x, y, markup) {
-  const [closest, second] = [...markup]
-    .map(([code, boxes]) => ({
-      code,
-      distance: Math.min(...boxes.map((box) => distanceToBox(x, y, box))),
-    }))
-    .sort((a, b) => a.distance - b.distance);
-  if (
-    closest &&
-    closest.distance <= constants.mapHitRadiusPx &&
-    closest.distance * constants.mapHitDistanceRatio <
-      (second?.distance ?? Infinity)
-  )
-    return closest.code;
-}
-
-export function bindStationGesture(diagram, onGesture) {
-  let pointerId;
-
-  diagram.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary || pointerId !== undefined)
-      return;
-    if (!onGesture(event, "start")) return;
-    pointerId = event.pointerId;
-    diagram.setPointerCapture(pointerId);
-  });
-  diagram.addEventListener("pointermove", (event) => {
-    if (pointerId === event.pointerId) onGesture(event, "move");
-  });
-  function finish(event) {
-    if (pointerId !== event.pointerId) return;
-    pointerId = undefined;
-    onGesture(event, event.type === "pointerup" ? "drop" : "end");
-  }
-  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    diagram.addEventListener(type, finish);
-  }
-  diagram.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
 export function setupStationMap({ onStation, onNeighbor, onDrop }) {
@@ -219,16 +171,7 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
       clearDrag();
       return;
     }
-    const target = targetAt(event);
-    if (target.code) {
-      const next = extendStationRange(preview.range, target.code);
-      preview.cancel = !next;
-      if (next) {
-        preview.range = next;
-        preview.contact = target.code;
-      }
-    } else if (target.outside) preview.cancel = true;
-    else preview.cancel = false;
+    preview = updateStationPreview(preview, targetAt(event));
     if (phase === "drop") {
       const range = preview.range;
       const commit = !preview.cancel;
@@ -249,36 +192,15 @@ export function setupStationMap({ onStation, onNeighbor, onDrop }) {
     returnFocus?.focus({ preventScroll: true });
   });
 
-  // Divide each row at the midpoints between dots so adjoining targets never
-  // overlap.
-  for (const [code, row, side] of layout) {
-    const x = columns[side];
-    const rowColumns = layout
-      .filter(([, r]) => Math.abs(r - row) < 1)
-      .map(([, , col]) => columns[col]);
-    const leftLimit = side === "east" ? x - 12 : 0;
-    const rightLimit = side === "east" || side === "middle" ? 100 : x + 12;
-    const left = Math.max(
-      leftLimit,
-      ...rowColumns.filter((v) => v < x).map((v) => (v + x) / 2),
-    );
-    const right = Math.min(
-      rightLimit,
-      ...rowColumns.filter((v) => v > x).map((v) => (v + x) / 2),
-    );
+  for (const { code, side, style } of mapTargets) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "map-station";
-    button.dataset.side = columnSides[side] ?? side;
+    button.dataset.side = side;
     button.dataset.station = code;
     if (labelPlacement[code]) button.dataset.label = labelPlacement[code];
-    button.style.setProperty("--row", row);
-    button.style.left = left + "%";
-    button.style.width = right - left + "%";
-    button.style.setProperty(
-      "--dot-x",
-      ((x - left) / (right - left)) * 100 + "%",
-    );
+    for (const [name, value] of Object.entries(style))
+      button.style.setProperty(name, String(value));
 
     const dot = document.createElement("span");
     dot.className = "map-node";

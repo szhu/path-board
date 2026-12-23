@@ -21,3 +21,11 @@ test("same-time trains on different routes are distinct", () => {
   ]);
   assert.ok(incoming.every((train) => train.rowKey !== previous[0].rowKey));
 });
+
+test("row allocation depends only on the previous rows and incoming data", () => {
+  const previous = matchTrainRows([], [row(100)]);
+  const incoming = [row(110), row(140, "HOB")];
+  const first = matchTrainRows(previous, incoming);
+  matchTrainRows([], [row(400), row(480), row(600)]);
+  assert.deepEqual(matchTrainRows(previous, incoming), first);
+});

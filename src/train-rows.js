@@ -12,11 +12,13 @@ export function compareDepartures(a, b) {
   return first === second ? 0 : first - second;
 }
 
-let nextRowKey = 0;
-
 // Preserve: Use a simple deterministic algorithm to animate trains that are
 // likely the same one over time.
 export function matchTrainRows(previous, incoming) {
+  let nextRowKey = previous.reduce(
+    (max, train) => Math.max(max, train.rowKey),
+    0,
+  );
   const used = new Set();
   const matches = new Map();
   function match(old, train) {

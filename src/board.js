@@ -4,12 +4,13 @@ import {
   alertTargets,
   alertTitle,
   groupAlerts,
-  lineAlertLevel,
 } from "./alerts.js";
+import { clockFormat, routeFill, timeFormat } from "./board-format.js";
+import { projectBoard } from "./board-model.js";
+import { animateTrainRows, rowMotion } from "./board-motion.js";
 import { constants } from "./constants.js";
-import { countdown, predictionExpiry } from "./countdown.js";
 import { feeds } from "./data/feeds.js";
-import { timeZone } from "./data/path.js";
+import { parseDepartures } from "./departures.js";
 import {
   beginFeedRequest,
   departureRefreshDelay,
@@ -21,9 +22,7 @@ import { bindRefreshPress } from "./refresh-press.js";
 import {
   corroboratedLines,
   prepareTimetable,
-  supplementDepartures,
   unzipTimetable,
-  upcomingScheduled,
 } from "./schedule.js";
 import { setupStationMap } from "./station-map.js";
 import {
@@ -31,7 +30,6 @@ import {
   directionFilterDiffers,
   directionFilterName,
   directionNames,
-  lineCodeForColor,
   lines,
   matchesDirectedServices,
   servicesInDirection,
@@ -39,12 +37,7 @@ import {
   stationNames,
   validStationPath,
 } from "./stations.js";
-import {
-  compareDepartures,
-  matchTrainRows,
-  predictionDisclaimer,
-  rowOrderChanged,
-} from "./train-rows.js";
+import { predictionDisclaimer, rowOrderChanged } from "./train-rows.js";
 
 document.documentElement.style.setProperty(
   "--board-animation-duration",
@@ -86,16 +79,6 @@ const predictionNote = document.querySelector("#prediction-note");
 const status = document.querySelector("#feed-status");
 const boardContainer = document.querySelector(".station-boards");
 const boards = new Map();
-const timeOptions = {
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone,
-};
-const timeFormat = new Intl.DateTimeFormat("en-US", timeOptions);
-const clockFormat = new Intl.DateTimeFormat("en-US", {
-  ...timeOptions,
-  second: "2-digit",
-});
 let data;
 let timetable;
 let scheduleCheckedAt = 0;
@@ -415,25 +398,6 @@ function restoreSelection() {
   render();
 }
 
-function routeFill(color) {
-  const parts = color.split(",");
-  return parts.length === 1
-    ? color
-    : "linear-gradient(90deg, " +
-        parts
-          .map(
-            (part, i) =>
-              part +
-              " " +
-              (100 * i) / parts.length +
-              "% " +
-              (100 * (i + 1)) / parts.length +
-              "%",
-          )
-          .join(", ") +
-        ")";
-}
-
 function routeMarkers(color, direction, alert, interactive = true) {
   const route = element("span", "route");
   route.setAttribute("aria-hidden", "true");
@@ -532,124 +496,30 @@ function trainRow({
   return row;
 }
 
-// Ignore subpixel changes in row position or board height. Reviewed 2026-12.
-const minAnimationMovementPx = 1;
-const rowMotion = {
-  duration: constants.boardAnimationMs,
-  easing: "ease-in-out",
-};
-
-function animateTrainRows(board, rows, before, oldHeight, previousFilterKeys) {
-  const unit = board.unit.getBoundingClientRect();
-  const top = board.list.getBoundingClientRect().top;
-  const firstTrailing = previousFilterKeys
-    ? rows.findLastIndex((row) => before.has(row.dataset.rowKey)) + 1
-    : rows.length;
-  const trailing = rows
-    .slice(firstTrailing)
-    .find((row) => previousFilterKeys.has(row.dataset.rowKey))
-    ?.getBoundingClientRect();
-  // Preserve: The later ones should slide in from the bottom, clipped by the
-  // board.
-
-  // Keep the entering tail together below the old clipping edge.
-  const trailingOffset = trailing
-    ? Math.max(
-        trailing.height,
-        unit.top + oldHeight - board.unit.clientTop - trailing.top,
-      )
-    : 0;
-  for (const [index, row] of rows.entries()) {
-    if (!row.getClientRects().length) continue;
-    const oldTop = before.get(row.dataset.rowKey);
-    const slidesFromBottom =
-      index >= firstTrailing && previousFilterKeys.has(row.dataset.rowKey);
-    if (oldTop === undefined && !slidesFromBottom) {
-      row.animate(
-        previousFilterKeys && index < firstTrailing
-          ? [{ clipPath: "inset(0 0 100% 0)" }, { clipPath: "inset(0)" }]
-          : [{ opacity: 0 }, { opacity: getComputedStyle(row).opacity }],
-        rowMotion,
-      );
-      continue;
-    }
-
-    const offset =
-      oldTop === undefined
-        ? trailingOffset
-        : oldTop - (row.getBoundingClientRect().top - top);
-    if (Math.abs(offset) >= minAnimationMovementPx)
-      row.animate(
-        [{ transform: "translateY(" + offset + "px)" }, { transform: "none" }],
-        rowMotion,
-      );
-  }
-  const height = board.unit.getBoundingClientRect().height;
-  if (Math.abs(oldHeight - height) >= minAnimationMovementPx) {
-    board.unit.animate(
-      [{ height: oldHeight + "px" }, { height: height + "px" }],
-      rowMotion,
-    );
-  }
-}
-
 function renderBoard(board, code, now, healthyLines, matchesPreviousFilter) {
-  let nextChangeAt = Infinity;
   const level = alertStations.get(code) ?? "";
   board.stationBadge.hidden = !level;
   if (board.stationBadge.dataset.level !== level) {
     board.stationBadge.dataset.level = level;
     board.stationBadge.replaceChildren(...(level ? [alertIcon(level)] : []));
   }
-  const station = data?.stations[code];
-  const live = (station?.departures ?? []).filter(
-    (train) => !destinationFilter || matchesFilter(train),
-  );
-  // Include recently elapsed timetable entries for matching, not display. A
-  // live prediction just before now can still match one of these trips.
-  const scheduled = upcomingScheduled(
-    timetable,
-    code,
-    now,
-    now - 2 * constants.scheduleMatchMs,
-  ).filter((train) => !destinationFilter || matchesFilter(train));
-  const merged = supplementDepartures(live, scheduled, now);
   const previous = board.departures ?? [];
-  const mergedSignature = JSON.stringify(merged);
-  if (board.mergedSignature !== mergedSignature) {
-    board.departures = matchTrainRows(previous, merged);
-    board.mergedSignature = mergedSignature;
-  }
-  const trains = board.departures.map((train) => {
-    const line = train.line;
-    const alertLevel = lineAlertLevel(line, alertLines);
-    const { minutes, departed, nextChange } = countdown(train, now);
-    nextChangeAt = Math.min(nextChangeAt, nextChange);
-    return {
-      alert: alertLevel ? { level: alertLevel, line } : undefined,
-      // Preserve: Keep rows getting aged out but show that they are getting
-      // aged out by saying Left or Departed.
-      departed,
-      direction: departureDirection(
-        code,
-        train.target,
-        lines.find((item) => item.code === line)?.stops,
-      ),
-      minutes,
-      rowKey: String(train.rowKey),
-      station: code,
-      train,
-      unconfirmed: train.scheduled
-        ? !healthyLines.has(line)
-        : now >= predictionExpiry(train),
-    };
-  });
-  let notice = "";
-  if (!trains.length && !data && !failed) notice = "Connecting to PATH…";
-  else if (!trains.length && (!station || failed))
-    notice = "Live predictions unavailable.";
-  else if (!trains.length)
-    notice = destinationFilter ? "No matching trains." : "No upcoming trains.";
+  const { departures, mergedSignature, nextChangeAt, notice, trains } =
+    projectBoard({
+      alertLines,
+      code,
+      data,
+      failed,
+      filterActive: Boolean(destinationFilter),
+      healthyLines,
+      matchesFilter,
+      now,
+      previous,
+      previousSignature: board.mergedSignature,
+      timetable,
+    });
+  board.departures = departures;
+  board.mergedSignature = mergedSignature;
   const signature = JSON.stringify([
     code,
     destinationFilter,
@@ -758,60 +628,6 @@ function render(matchesPreviousFilter) {
   const label = failed ? "Couldn’t refresh" : data ? "Live" : "Connecting";
   if (status.textContent !== label) status.textContent = label;
   refresh.dataset.state = label === "Live" ? "live" : "other";
-}
-
-function parseTrain(message) {
-  const { headSign, secondsToArrival, lastUpdated, lineColor, target } =
-    message ?? {};
-  const updated =
-    typeof lastUpdated === "string" ? Date.parse(lastUpdated) : NaN;
-  const seconds =
-    typeof secondsToArrival === "number" ||
-    (typeof secondsToArrival === "string" && secondsToArrival.trim())
-      ? Number(secondsToArrival)
-      : NaN;
-  const name = typeof headSign === "string" ? headSign.trim() : "";
-  const color =
-    typeof lineColor === "string" &&
-    /^[0-9a-f]{6}(?:\s*,\s*[0-9a-f]{6})*$/i.test(lineColor)
-      ? lineColor
-          .toLowerCase()
-          .split(",")
-          .map((part) => "#" + part.trim())
-          .join(",")
-      : null;
-  const hasEta = seconds >= 0 && Number.isFinite(updated + seconds * 1000);
-  return {
-    arrivesAt: hasEta ? updated + seconds * 1000 : null,
-    color,
-    line: lineCodeForColor(color),
-    name,
-    target: typeof target === "string" ? target : null,
-    updatedAt: Number.isFinite(updated) ? updated : null,
-  };
-}
-
-// Preserve: Always show all matching entries, and if anything is unusable show
-// a - or ? and sort it last. If it's unusable to the point of not even knowing
-// what station it goes under, then omit it. No freshness cutoff at ingestion.
-function parseDepartures(feed, checkedAt) {
-  if (!Array.isArray(feed?.results)) throw new Error("Invalid PATH response");
-  const stations = Object.create(null);
-  for (const station of feed.results) {
-    const code = station?.consideredStation;
-    if (typeof code !== "string" || !Object.hasOwn(stationNames, code))
-      continue;
-    const { departures } = (stations[code] ??= { departures: [] });
-    if (!Array.isArray(station.destinations)) continue;
-    for (const direction of station.destinations) {
-      if (!Array.isArray(direction?.messages)) continue;
-      for (const message of direction.messages)
-        departures.push(parseTrain(message));
-    }
-  }
-  for (const { departures } of Object.values(stations))
-    departures.sort(compareDepartures);
-  return { checkedAt, stations };
 }
 
 async function loadSchedule(kind = "auto") {
