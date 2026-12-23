@@ -47,6 +47,7 @@ async function openBoard(
     isMobile: true,
     javaScriptEnabled,
     reducedMotion,
+    serviceWorkers: "block",
     viewport: { height: 844, width: 390 },
   });
   page.setDefaultTimeout(5000);

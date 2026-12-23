@@ -15,7 +15,7 @@
     "prepare": "husky",
     "screenshots": "npm run build && node scripts/screenshots.mjs",
     "test": "node --test",
-    "test:browser": "npm run build && node --test scripts/browser-checks.mjs",
+    "test:browser": "npm run build && node --test scripts/browser-checks.mjs scripts/offline-checks.mjs",
     "typecheck": "tsc --noEmit"
   },
   "lint-staged": {

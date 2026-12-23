@@ -27,6 +27,7 @@ try {
     isMobile: true,
     locale: "en-US",
     reducedMotion: "reduce",
+    serviceWorkers: "block",
     timezoneId: "America/New_York",
     viewport: { height: 763, width: 390 },
   });

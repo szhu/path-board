@@ -36,6 +36,21 @@
         // Storage is scoped to the app directory, not merely the origin.
         const prefix = new URL(".", document.baseURI).pathname.slice(1);
         const storage = (window.pathStorage = {
+          clearExcept: (protectedKeys) => {
+            const keys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+              const key = localStorage.key(i);
+              if (key?.startsWith(prefix + "path-")) {
+                const relative = key.slice(prefix.length);
+                if (
+                  !relative.includes("/") &&
+                  !protectedKeys.includes(relative)
+                )
+                  keys.push(key);
+              }
+            }
+            for (const key of keys) localStorage.removeItem(key);
+          },
           getItem: (key) => localStorage.getItem(prefix + key),
           setItem: (key, value) => localStorage.setItem(prefix + key, value),
           removeItem: (key) => localStorage.removeItem(prefix + key),

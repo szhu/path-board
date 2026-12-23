@@ -1,9 +1,7 @@
 import { z } from "zod";
 import type { AlertEvent, AlertLevel, AlertUpdate } from "../transit/alerts.ts";
 import { required } from "../extends/typescript.ts";
-import { fetchViaProxy } from "../proxy/client.ts";
 import { alertScope } from "../transit/alerts.ts";
-import { feeds } from "./feeds.ts";
 
 const optionalString = z.string().optional().catch(undefined);
 const optionalId = z
@@ -98,15 +96,8 @@ export function groupAlerts(rows: unknown): AlertEvent[] {
     );
 }
 
-export async function queryAlerts(requestSignal: AbortSignal) {
-  const response = await fetchViaProxy(feeds.alerts, {
-    headers: { Accept: "application/json" },
-    signal: requestSignal,
-  });
-  if (!response.ok) throw Error("Alerts unavailable");
+export async function readAlerts(response: Response) {
   // Preserve: As for filtering, I just want to display what they display on the
   // website.
-  const rows = await response.json();
-  requestSignal.throwIfAborted();
-  return groupAlerts(rows);
+  return groupAlerts(await response.json());
 }

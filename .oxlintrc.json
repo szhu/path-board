@@ -89,6 +89,20 @@
         "browser": false,
         "worker": true
       },
+      "files": ["src/offline/service-worker.js"],
+      "globals": {
+        "appAssets": "readonly",
+        "releasedAt": "readonly"
+      },
+      "rules": {
+        "no-restricted-globals": "off"
+      }
+    },
+    {
+      "env": {
+        "browser": false,
+        "worker": true
+      },
       "files": ["src/proxy/worker.js"],
       "globals": {
         "allowlist": "readonly",

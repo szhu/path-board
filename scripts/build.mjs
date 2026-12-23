@@ -35,9 +35,27 @@ if (mode === "custom") {
 }
 await rm("dist", { force: true, recursive: true });
 await build({ define: { __PATH_PROXY_CONFIG__: JSON.stringify(config) } });
+// Precache the complete build as one release.
+//
+// Preserve: Every new build is a new release, including a rebuild of the same
+// source.
+const serviceWorker = await readFile("src/offline/service-worker.js", "utf8");
+const releasedAt = Date.now();
+const files = (await Array.fromAsync(glob("**/*.*", { cwd: "dist/client" })))
+  .map((file) => file.replaceAll("\\", "/"))
+  .sort();
+const appAssets = files.map((name) => (name === "index.html" ? "./" : name));
+await writeFile(
+  "dist/client/sw.js",
+  "const releasedAt = " +
+    JSON.stringify(releasedAt) +
+    ";\nconst appAssets = " +
+    JSON.stringify(appAssets) +
+    ";\n" +
+    serviceWorker,
+);
 const assets = {};
-for await (const file of glob("**/*.*", { cwd: "dist/client" })) {
-  const name = file.replaceAll("\\", "/");
+for (const name of [...files, "sw.js"]) {
   const type = contentTypes[extname(name)];
   if (!type) throw new Error("Unknown asset type: " + name);
   const binary = type === "image/png";

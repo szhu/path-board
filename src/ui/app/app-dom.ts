@@ -1,11 +1,14 @@
 import { constants } from "../../constants.ts";
+import { clearFeedCache } from "../../queries/feed-cache.ts";
 import { waitForInitialData } from "../../queries/feeds.ts";
 import { bindPageScroll } from "./scroll.ts";
 
 declare global {
   interface Window {
     pathInitialThemePreference: "auto" | "light" | "dark";
-    pathStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+    pathStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> & {
+      clearExcept: (protectedKeys: string[]) => void;
+    };
   }
 }
 
@@ -71,6 +74,44 @@ export function bindAppDom(options: {
   };
 }
 
+// Preserve: Long-press reload should wipe the app's code and data caches and
+// all disposable preferences, keeping From, To and theme. Always reset even
+// offline, when the page may not be able to reload.
+async function resetAppStorage() {
+  const scope = new URL(".", document.baseURI).href;
+  try {
+    window.pathStorage.clearExcept([
+      "path-station-view",
+      "path-station-path",
+      "path-to-path",
+      "path-filter-heading",
+      "path-filter-station",
+      "path-destination-filter",
+      "path-filter-mode",
+      "path-theme",
+    ]);
+  } catch {
+    // A browser that blocks storage should still be able to reload.
+  }
+
+  if ("serviceWorker" in navigator) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(scope);
+      if (registration?.scope === scope) await registration.unregister();
+    } catch {
+      // Continue resetting the available storage.
+    }
+  }
+  await Promise.allSettled([
+    clearFeedCache(),
+    (async () => {
+      for (const name of await caches.keys())
+        if (name.startsWith("path-board:app:" + scope + ":"))
+          await caches.delete(name);
+    })(),
+  ]);
+}
+
 // Preserve: If I press and hold the refresh icon, reload the whole page. Fade
 // the page out while doing so, otherwise there is no feedback in PWA mode that
 // a refresh is happening.
@@ -88,7 +129,7 @@ export async function fadeAndReload(
     easing: "ease-out",
     fill: "forwards",
   });
-  await animation.finished;
+  await Promise.all([animation.finished, resetAppStorage()]);
   await new Promise<number>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(resolve)),
   );

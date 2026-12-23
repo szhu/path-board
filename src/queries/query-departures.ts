@@ -4,10 +4,8 @@ import type {
   DepartureFeed,
   DepartureStations,
 } from "../transit/departures.ts";
-import { fetchViaProxy } from "../proxy/client.ts";
 import { compareDepartures } from "../transit/departures.ts";
 import { lineCodeForColor, stationNames } from "../transit/stations.ts";
-import { feeds } from "./feeds.ts";
 
 const optionalString = z.string().optional().catch(undefined);
 const rawDeparture = z
@@ -90,21 +88,6 @@ export function parseDepartures(
   return { checkedAt, stations };
 }
 
-export async function queryDepartures(
-  requestSignal: AbortSignal,
-  previousOffset: number,
-) {
-  const response = await fetchViaProxy(feeds.departures, {
-    headers: { Accept: "application/json" },
-    signal: requestSignal,
-  });
-  if (!response.ok) throw Error("Feed unavailable");
-  const serverTime = Date.parse(response.headers.get("Date") ?? "");
-  const receivedAt = Date.now();
-  const feed = await response.json();
-  requestSignal.throwIfAborted();
-  const offset = Number.isFinite(serverTime)
-    ? serverTime - receivedAt
-    : previousOffset;
-  return { data: parseDepartures(feed, Date.now() + offset), offset };
+export async function readDepartures(response: Response, checkedAt: number) {
+  return parseDepartures(await response.json(), checkedAt);
 }

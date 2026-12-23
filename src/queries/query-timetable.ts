@@ -1,10 +1,8 @@
 import { z } from "zod";
 import type { Timetable, TimetableRow } from "../transit/timetable.ts";
 import { required } from "../extends/typescript.ts";
-import { fetchViaProxy } from "../proxy/client.ts";
 import { gtfsStations } from "../transit/path.ts";
 import { lines, stationNames } from "../transit/stations.ts";
-import { feeds } from "./feeds.ts";
 
 const optionalString = z.string().optional().catch(undefined);
 const stopSchema = z.object({
@@ -288,13 +286,6 @@ export function prepareTimetable(input: unknown): Timetable {
   return { calendars, departures, exceptions };
 }
 
-export async function queryTimetable(requestSignal: AbortSignal) {
-  const response = await fetchViaProxy(feeds.schedule, {
-    headers: { Accept: "application/zip" },
-    signal: requestSignal,
-  });
-  if (!response.ok) throw Error("Timetable unavailable");
-  const tables = await unzipTimetable(await response.arrayBuffer());
-  requestSignal.throwIfAborted();
-  return prepareTimetable(tables);
+export async function readTimetable(response: Response) {
+  return prepareTimetable(await unzipTimetable(await response.arrayBuffer()));
 }

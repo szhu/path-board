@@ -1,12 +1,15 @@
 import type { AlertEvent } from "../transit/alerts.ts";
 import type { DepartureFeed } from "../transit/departures.ts";
 import type { Timetable } from "../transit/timetable.ts";
+import type { Feed } from "./feed-cache.ts";
 import { constants } from "../constants.ts";
+import { persistTimeOffset, readTimeOffset } from "./clock.ts";
+import { fetchFeed, readCachedFeed } from "./feed-cache.ts";
 import { feeds } from "./feeds.ts";
 import { beginFeedRequest, departureRefreshDelay } from "./feeds.ts";
-import { queryAlerts } from "./query-alerts.ts";
-import { queryDepartures } from "./query-departures.ts";
-import { queryTimetable } from "./query-timetable.ts";
+import { readAlerts } from "./query-alerts.ts";
+import { readDepartures } from "./query-departures.ts";
+import { readTimetable } from "./query-timetable.ts";
 
 export interface QueryState {
   alerts: AlertEvent[] | undefined;
@@ -30,7 +33,8 @@ export function createQueryClient(options: {
   let departuresTimer: ReturnType<typeof setTimeout> | undefined;
   let alertTimer: ReturnType<typeof setInterval> | undefined;
   let scheduleTimer: ReturnType<typeof setInterval> | undefined;
-  let timeOffset = 0;
+  let timeOffset = readTimeOffset();
+  const refreshed = new Set<Feed>();
 
   function isDisposed() {
     return signal.aborted;
@@ -40,6 +44,29 @@ export function createQueryClient(options: {
   }
   function patch(input: Partial<QueryState>) {
     if (!isDisposed()) options.onPatch({ ...input, now: now() });
+  }
+
+  // Preserve: Reopening the app should behave like returning to it with the
+  // previously loaded data still in memory.
+  async function restore<Data>(
+    feed: Feed,
+    read: (response: Response, checkedAt: number) => Promise<Data>,
+    toPatch: (data: Data) => Partial<QueryState>,
+  ) {
+    try {
+      const cached = await readCachedFeed(feed);
+      if (!cached || isDisposed() || refreshed.has(feed)) return;
+      const data = await read(cached.response, cached.checkedAt);
+      if (!refreshed.has(feed)) patch(toPatch(data));
+    } catch {
+      // Invalid cached data is equivalent to a cache miss.
+    }
+  }
+
+  function accept(feed: Feed, request: ReturnType<typeof beginFeedRequest>) {
+    if (!request.finish(true) || isDisposed()) return false;
+    refreshed.add(feed);
+    return true;
   }
 
   function scheduleDepartureRefresh() {
@@ -61,11 +88,13 @@ export function createQueryClient(options: {
     const request = beginFeedRequest(feeds.schedule, kind);
     const requestSignal = AbortSignal.any([request.signal, signal]);
     try {
-      const timetable = await queryTimetable(requestSignal);
+      const result = await fetchFeed("schedule", requestSignal);
+      const timetable = await readTimetable(result.response);
       requestSignal.throwIfAborted();
-      if (!request.finish(true) || isDisposed()) return;
+      if (!accept("schedule", request)) return;
       scheduleCheckedAt = Date.now();
       patch({ timetable });
+      await result.save();
     } catch (error) {
       if (request.finish(false) && !isDisposed())
         console.warn(
@@ -81,27 +110,31 @@ export function createQueryClient(options: {
     const requestSignal = AbortSignal.any([request.signal, signal]);
     scheduleDepartureRefresh();
     patch({ refreshing: true });
-    let next: DepartureFeed | undefined;
-    let success = false;
     try {
-      const result = await queryDepartures(requestSignal, timeOffset);
+      const result = await fetchFeed("departures", requestSignal);
+      const serverTime = Date.parse(result.response.headers.get("Date") ?? "");
+      const offset = Number.isFinite(serverTime)
+        ? serverTime - result.receivedAt
+        : timeOffset;
+      const data = await readDepartures(
+        result.response,
+        result.receivedAt + offset,
+      );
       requestSignal.throwIfAborted();
-      next = result.data;
-      timeOffset = result.offset;
+      if (!accept("departures", request)) return;
+      timeOffset = offset;
+      persistTimeOffset(offset);
       // Preserve: Display the time departures were last retrieved, rather than
       // the current time.
-      success = true;
+      scheduleDepartureRefresh();
+      patch({ data, failed: false, refreshing: false });
+      await result.save(data.checkedAt);
     } catch {
       // Publish a failure only if neither request succeeded or is still
       // pending.
-    } finally {
-      if (request.finish(success) && !isDisposed()) {
+      if (request.finish(false) && !isDisposed()) {
         scheduleDepartureRefresh();
-        patch({
-          ...(next ? { data: next } : {}),
-          failed: !success,
-          refreshing: false,
-        });
+        patch({ failed: true, refreshing: false });
       }
     }
   }
@@ -111,11 +144,13 @@ export function createQueryClient(options: {
     const request = beginFeedRequest(feeds.alerts, kind);
     const requestSignal = AbortSignal.any([request.signal, signal]);
     try {
-      const alerts = await queryAlerts(requestSignal);
+      const result = await fetchFeed("alerts", requestSignal);
+      const alerts = await readAlerts(result.response);
       requestSignal.throwIfAborted();
-      if (!request.finish(true) || isDisposed()) return;
+      if (!accept("alerts", request)) return;
       alertsCheckedAt = Date.now();
       patch({ alerts, alertsFailed: false });
+      await result.save();
     } catch {
       if (!request.finish(false) || isDisposed()) return;
       alertsCheckedAt = undefined;
@@ -158,7 +193,14 @@ export function createQueryClient(options: {
       }
     },
     start() {
-      const initialRequests = [loadAlerts(), loadDepartures(), loadSchedule()];
+      const initialRequests = [
+        restore("alerts", readAlerts, (alerts) => ({ alerts })),
+        restore("departures", readDepartures, (data) => ({ data })),
+        restore("schedule", readTimetable, (timetable) => ({ timetable })),
+        loadAlerts(),
+        loadDepartures(),
+        loadSchedule(),
+      ];
       alertTimer = setInterval(
         () => void loadAlerts(),
         constants.alertsRefreshMs,
