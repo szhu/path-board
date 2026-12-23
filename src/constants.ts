@@ -30,6 +30,9 @@ export const constants = {
   // Duration of the page fade in and out and the station chooser backdrop.
   // Reviewed 2026-12.
   pageFadeMs: 300,
+  // Age at which a newly discovered release can interrupt a session. Reviewed
+  // 2026-12.
+  pendingUpdateMaxAgeMs: 24 * 60 * 60_000,
   // Relevance period after a prediction update or predicted departure. Reviewed
   // 2026-12.
   predictionRelevanceMs: 5 * 60_000,

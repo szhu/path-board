@@ -16,6 +16,15 @@ self.addEventListener("install", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  const cutoff = event.data?.activateIfReleasedBy;
+  if (
+    event.data === "activate" ||
+    (typeof cutoff === "number" && releasedAt <= cutoff)
+  )
+    event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {

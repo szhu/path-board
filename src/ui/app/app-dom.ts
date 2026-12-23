@@ -1,6 +1,7 @@
 import { constants } from "../../constants.ts";
 import { clearFeedCache } from "../../queries/feed-cache.ts";
 import { waitForInitialData } from "../../queries/feeds.ts";
+import { resumeAppUpdates, stopAppUpdates } from "./app-updates.ts";
 import { bindPageScroll } from "./scroll.ts";
 
 declare global {
@@ -59,8 +60,16 @@ export function bindAppDom(options: {
   document.addEventListener(
     "visibilitychange",
     () => {
-      if (!document.hidden) resampleStatusBar();
-      options.onVisibility(!document.hidden);
+      if (document.hidden) {
+        options.onVisibility(false);
+        return;
+      }
+      resampleStatusBar();
+      // Give the waiting worker priority over new requests from the old app.
+      void resumeAppUpdates().then((canResume) => {
+        if (canResume && !signal.aborted && !document.hidden)
+          options.onVisibility(true);
+      });
     },
     listener,
   );
@@ -122,6 +131,7 @@ export async function fadeAndReload(
   main: HTMLElement,
   isDisposed: () => boolean,
 ) {
+  stopAppUpdates();
   const animation = main.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: matchMedia("(prefers-reduced-motion: reduce)").matches
       ? 0

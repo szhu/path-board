@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { constants } from "../src/constants.ts";
 import { proxyUrl } from "../src/proxy/client.ts";
 import { feeds } from "../src/queries/feeds.ts";
 
@@ -22,6 +23,7 @@ for (const base of ["/", "/path-board/"]) {
   test("offline cold launch and reconnection at " + base, async (t) => {
     let serverTime = +initialTime + 20_000;
     let revision = 1;
+    let releasedAt = +initialTime - 60_000;
     let invalid = false;
     const server = createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
@@ -90,7 +92,7 @@ for (const base of ["/", "/path-board/"]) {
               .toString()
               .replace(
                 /const releasedAt = \d+/,
-                "const releasedAt = " + (+initialTime + revision),
+                "const releasedAt = " + releasedAt,
               ),
           );
         if (name === "index.html")
@@ -226,50 +228,134 @@ for (const base of ["/", "/path-board/"]) {
 
     // Updating the shell must preserve the feeds and other apps' caches.
     await page.evaluate(() => globalThis.caches.open("unrelated-app"));
+    async function checkForUpdate() {
+      await page.evaluate(async () =>
+        (await globalThis.navigator.serviceWorker.ready).update(),
+      );
+    }
+    async function waitForRevision(expected) {
+      await page
+        .locator('html.ready[data-test-revision="' + expected + '"]')
+        .waitFor({ timeout: 10_000 });
+    }
     revision = 2;
-    const updating = context.waitForEvent("serviceworker");
-    await page.evaluate(async () =>
-      (await globalThis.navigator.serviceWorker.ready).update(),
+    releasedAt = +initialTime;
+    await page.clock.setFixedTime(
+      releasedAt + constants.pendingUpdateMaxAgeMs - 250,
     );
-    await page.waitForFunction(
-      async () => !!(await globalThis.navigator.serviceWorker.ready).waiting,
-    );
+    // Wait for the installation event (and the app's age check) before
+    // advancing the test clock.
+    await page.evaluate(async () => {
+      const registration = await globalThis.navigator.serviceWorker.ready;
+      registration.addEventListener(
+        "updatefound",
+        () => {
+          const worker = registration.installing;
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "installed")
+              globalThis.document.documentElement.dataset.updateInstalled =
+                "true";
+          });
+        },
+        { once: true },
+      );
+      await registration.update();
+    });
+    await page.locator('html[data-update-installed="true"]').waitFor();
+    // A fresh update stays pending even if its age crosses the threshold while
+    // the app remains continuously visible.
+    await page.clock.setFixedTime(+initialTime + 25 * 60 * 60_000);
+    await page.waitForTimeout(500);
     assert.equal(
       await page.locator("html").getAttribute("data-test-revision"),
       "1",
     );
-    const updated = await updating;
-    await page.close();
-    // The browser activates a waiting worker only after its last client closes.
-    await updated.evaluate(async (releasedAt) => {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const prefix = "path-board:app:" + globalThis.registration.scope + ":";
-        const names = (await globalThis.caches.keys()).filter((name) =>
-          name.startsWith(prefix),
-        );
-        if (
-          names.length === 1 &&
-          names[0] === prefix + releasedAt &&
-          globalThis.registration.active?.state === "activated"
-        )
-          return;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      throw Error("Updated worker did not activate");
-    }, +initialTime + revision);
-    page = await openPage(+initialTime + 8 * 60_000);
+    // Trigger the app's foreground handler deterministically. Installation,
+    // activation, cache access and navigation all use real browser APIs.
+    await page.evaluate(() => {
+      globalThis.window.pathStorage.setItem("path-theme", "dark");
+    });
+    await context.setOffline(true);
+    await page.evaluate(() => {
+      Object.defineProperty(globalThis.document, "hidden", {
+        configurable: true,
+        value: false,
+      });
+      globalThis.document.dispatchEvent(new Event("visibilitychange"));
+      delete globalThis.document.hidden;
+    });
+    await waitForRevision(2);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
     assert.equal(
-      await page.locator("html").getAttribute("data-test-revision"),
-      "2",
+      await page.evaluate(() =>
+        globalThis.window.pathStorage.getItem("path-theme"),
+      ),
+      "dark",
     );
+    assert(
+      await page.evaluate(
+        async (options) =>
+          Boolean(
+            await (
+              await globalThis.caches.open(options.feedCache)
+            ).match(options.departureUrl),
+          ),
+        { departureUrl: feeds.departures, feedCache },
+      ),
+    );
+
+    await context.setOffline(false);
+
+    // A release already over the threshold when discovered applies without
+    // having to leave the app.
+    revision = 3;
+    releasedAt = +initialTime + 60 * 60_000;
+    await page.clock.setFixedTime(releasedAt + constants.pendingUpdateMaxAgeMs);
+    await checkForUpdate();
+    await waitForRevision(3);
+
+    // If a newer release is waiting when another page starts, it applies before
+    // that page reveals the old version, and reloads the first page.
+    revision = 4;
+    releasedAt = +initialTime + 26 * 60 * 60_000;
+    await page.clock.setFixedTime(releasedAt);
+    await checkForUpdate();
+    await page.waitForFunction(
+      async () => !!(await globalThis.navigator.serviceWorker.ready).waiting,
+    );
+    const other = await context.newPage();
+    await other.addInitScript(() => {
+      new globalThis.MutationObserver(() => {
+        const html = globalThis.document.documentElement;
+        if (
+          html?.classList.contains("ready") &&
+          html.dataset.testRevision !== "4"
+        )
+          globalThis.sessionStorage.setItem("revealed-old-app", "true");
+      }).observe(globalThis.document, { attributes: true, subtree: true });
+    });
+    await other.clock.setFixedTime(releasedAt);
+    await other.goto(url, { waitUntil: "domcontentloaded" });
+    await other.locator("html.ready").waitFor();
+    assert.equal(
+      await other.evaluate(() =>
+        globalThis.sessionStorage.getItem("revealed-old-app"),
+      ),
+      null,
+    );
+    assert.equal(
+      await other.locator("html").getAttribute("data-test-revision"),
+      "4",
+    );
+    await waitForRevision(4);
+    await other.close();
     const names = await page.evaluate(() => globalThis.caches.keys());
     assert(names.includes(feedCache));
     assert(names.includes("unrelated-app"));
-    assert.equal(
-      names.filter((name) =>
-        name.startsWith("path-board:app:" + origin + base + ":"),
-      ).length,
-      1,
+    const appPrefix = "path-board:app:" + origin + base + ":";
+    assert.deepEqual(
+      names.filter((name) => name.startsWith(appPrefix)),
+      [appPrefix + releasedAt],
     );
 
     // Reset deletes the app and feed caches before a fresh navigation, but
