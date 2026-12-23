@@ -36,18 +36,39 @@
         // Storage is scoped to the app directory, not merely the origin.
         const prefix = new URL(".", document.baseURI).pathname.slice(1);
         const storage = (window.pathStorage = {
+          clearExcept: (protectedKeys) => {
+            const keys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+              const key = localStorage.key(i);
+              if (key?.startsWith(prefix + "path-")) {
+                const relative = key.slice(prefix.length);
+                if (
+                  !relative.includes("/") &&
+                  !protectedKeys.includes(relative)
+                )
+                  keys.push(key);
+              }
+            }
+            for (const key of keys) localStorage.removeItem(key);
+          },
           getItem: (key) => localStorage.getItem(prefix + key),
           setItem: (key, value) => localStorage.setItem(prefix + key, value),
           removeItem: (key) => localStorage.removeItem(prefix + key),
         });
         const root = document.documentElement;
         const system = matchMedia("(prefers-color-scheme: dark)");
-        let inverted = false;
+        let themePreference = "auto";
         try {
-          inverted = storage.getItem("path-invert-theme") === "true";
+          const saved = storage.getItem("path-theme");
+          if (saved === "light" || saved === "dark") themePreference = saved;
         } catch {}
-        window.pathInitialThemeInverted = inverted;
-        root.dataset.theme = system.matches !== inverted ? "dark" : "light";
+        window.pathInitialThemePreference = themePreference;
+        root.dataset.theme =
+          themePreference === "auto"
+            ? system.matches
+              ? "dark"
+              : "light"
+            : themePreference;
         const color = root.dataset.theme === "dark" ? "#101c2a" : "#d9eff9";
         document
           .querySelectorAll('meta[name="theme-color"]')
@@ -56,7 +77,7 @@
           });
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-DjlTnPRq.js"></script>
+    <script type="module" crossorigin src="./assets/index-CkelLvUz.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-CctRVfw-.css">
   </head>
   <body>
