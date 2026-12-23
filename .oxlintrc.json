@@ -15,7 +15,11 @@
       "name": "eslint-js",
       "specifier": "oxlint-plugin-eslint"
     },
-    "oxlint-plugin-comment-reflow"
+    "oxlint-plugin-comment-reflow",
+    {
+      "name": "react-hooks-js",
+      "specifier": "eslint-plugin-react-hooks"
+    }
   ],
   "overrides": [
     {
@@ -126,6 +130,14 @@
           {
             "message": "Use a named variable rather than destructuring alongside an inline object type",
             "selector": "ObjectPattern[typeAnnotation.typeAnnotation.type='TSTypeLiteral']"
+          },
+          {
+            "message": "PascalCase functions accept no parameters or one parameter named props",
+            "selector": ":matches(FunctionDeclaration, FunctionExpression)[id.name=/^[A-Z]/]:not([params.length=0]):not([params.length=1][params.0.type='Identifier'][params.0.name='props']):not([params.length=1][params.0.type='AssignmentPattern'][params.0.left.type='Identifier'][params.0.left.name='props']), VariableDeclarator[id.name=/^[A-Z]/] > :matches(ArrowFunctionExpression, FunctionExpression).init:not([params.length=0]):not([params.length=1][params.0.type='Identifier'][params.0.name='props']):not([params.length=1][params.0.type='AssignmentPattern'][params.0.left.type='Identifier'][params.0.left.name='props'])"
+          },
+          {
+            "message": "Access props directly unless collecting rest properties or extracting refs",
+            "selector": "VariableDeclarator[init.type='Identifier'][init.name='props'] > ObjectPattern.id:not(:has(> RestElement)):has(> Property:not([key.type='Identifier'][key.name=/^(ref|.*Ref)$/][computed=false][value.type='Identifier'])), AssignmentExpression[right.type='Identifier'][right.name='props'] > ObjectPattern.left:not(:has(> RestElement)):has(> Property:not([key.type='Identifier'][key.name=/^(ref|.*Ref)$/][computed=false][value.type='Identifier']))"
           }
         ],
         "no-undef": "off",
@@ -145,6 +157,22 @@
             "type": "natural"
           }
         ],
+        "react-hooks-js/config": "error",
+        "react-hooks-js/error-boundaries": "error",
+        "react-hooks-js/exhaustive-deps": "warn",
+        "react-hooks-js/gating": "error",
+        "react-hooks-js/globals": "error",
+        "react-hooks-js/immutability": "error",
+        "react-hooks-js/incompatible-library": "warn",
+        "react-hooks-js/preserve-manual-memoization": "error",
+        "react-hooks-js/purity": "error",
+        "react-hooks-js/refs": "error",
+        "react-hooks-js/rules-of-hooks": "error",
+        "react-hooks-js/set-state-in-effect": "error",
+        "react-hooks-js/set-state-in-render": "error",
+        "react-hooks-js/static-components": "error",
+        "react-hooks-js/unsupported-syntax": "warn",
+        "react-hooks-js/use-memo": "error",
         "typescript/no-floating-promises": [
           "error",
           {

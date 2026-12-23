@@ -36,6 +36,20 @@ test("owned declarations and writes are checked; explicit external fields can be
   assert.ok(result.every((item) => item.message.includes("owned property")));
 });
 
+test("curly quotes are required in static human-facing JSX only", () => {
+  const result = diagnostics(`
+    const machine = "it's a value";
+    const element = <div data-name="it's a value" aria-label="It's here">
+      It's text
+      {"It's literal"}
+      <span title={"It's a title"}>It’s fine</span>
+      {machine}
+    </div>;
+  `);
+  assert.equal(result.length, 4);
+  assert.ok(result.every((item) => item.message.includes("curly quotes")));
+});
+
 function groupingDiagnostics(code) {
   return diagnostics(code).filter((item) =>
     item.message.includes("uninterrupted group"),

@@ -25,13 +25,22 @@
     ]
   },
   "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@babel/core": "^7.29.21",
+    "@rolldown/plugin-babel": "^0.3.2",
     "@stylistic/eslint-plugin": "^6.1.0",
     "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "babel-plugin-react-compiler": "^1.0.0",
     "eslint-plugin-consistent-default-export-name": "^0.1.0",
     "eslint-plugin-perfectionist": "^5.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
     "oxlint": "1.98.0",

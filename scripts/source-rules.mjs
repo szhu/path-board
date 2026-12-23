@@ -1,6 +1,14 @@
 import ts from "typescript";
 
 const abbreviation = /(msg|idx|ctx|evt)/i;
+const humanAttributes = new Set([
+  "alt",
+  "aria-description",
+  "aria-label",
+  "placeholder",
+  "title",
+]);
+
 function literalName(node) {
   if (node && (ts.isIdentifier(node) || ts.isStringLiteral(node)))
     return node.text;
@@ -99,6 +107,14 @@ export function sourceDiagnostics(program, source) {
       "Use message, index (or i), context, or event in owned property names",
     );
   }
+  function quotes(node) {
+    if (
+      node &&
+      (ts.isJsxText(node) || ts.isStringLiteralLike(node)) &&
+      /['"]/.test(node.text)
+    )
+      report(node, "Use curly quotes in human-facing JSX text");
+  }
   function visit(node) {
     if (
       ts.isSourceFile(node) ||
@@ -136,6 +152,18 @@ export function sourceDiagnostics(program, source) {
           checker.getTypeAtLocation(left.expression),
         );
     }
+    if (ts.isJsxText(node)) quotes(node);
+    else if (
+      ts.isJsxAttribute(node) &&
+      humanAttributes.has(literalName(node.name))
+    ) {
+      const value = node.initializer;
+      quotes(value && ts.isJsxExpression(value) ? value.expression : value);
+    } else if (
+      ts.isJsxExpression(node) &&
+      (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
+    )
+      quotes(node.expression);
     ts.forEachChild(node, visit);
   }
   visit(source);
